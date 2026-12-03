@@ -13,6 +13,8 @@ import urllib.request
 CATALOG = 'ci/licenses/cabi-gnullvm-runtime.json'
 CATALOG_SHA = '793c61f930c31a27f987c169eec4a07cc8c140dd16e91653fec3d029f803a816'
 SDK_SHA = 'fd5462b7f5d93b2ff981fcd3f9c7e427e47f3203c64ea91c27bcc444eebd74cd'
+HISTORICAL_SOURCE = 'b252ccfaed66505952ad63a99663e8b6ff530d62'
+CANDIDATE_CORE = 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e'
 REVISIONS = {'mingw-w64/mingw-w64': '0d6dfbc348dfad714761c0a7151615767f96bcb5', 'llvm/llvm-project': '7a941dfb2877a0b8cf30323fefa85ad019e0b0f5'}
 DATA_ONLY = {'mingw-w64-crt/crt/cinitexe.c', 'mingw-w64-crt/misc/mingw_matherr.c', 'mingw-w64-crt/misc/dllmain.c'}
 MAX_FILE = 4 * 1024 * 1024
@@ -162,6 +164,29 @@ def sdk_inputs(items, target):
     return sorted(selected, key=lambda item: item['path'])
 
 
+def source_binding(provenance, evidence, expected_source_sha):
+    # The expected source SHA is passed INDEPENDENTLY by the caller
+    # (workflow input), never read from the provenance record itself.
+    # Historical 0.8.1 proof keeps its exact byte binding; the 0.9.0
+    # candidate additionally requires the declared core git source to
+    # match the lock-derived core-provenance.json (verified Cargo.lock
+    # identity) and the expected candidate core string.
+    source_ref = provenance.get('source_ref')
+    if not isinstance(source_ref, str) or not re.fullmatch(r'[0-9a-f]{40}', source_ref):
+        return False
+    if provenance['source_ref'] != expected_source_sha:
+        return False
+    if provenance['source_ref'] == HISTORICAL_SOURCE:
+        return provenance.get('core_git_source') is None
+    try:
+        core_lock = json.loads(read(evidence / 'core-provenance.json', MAX_FILE))
+    except (ValueError, json.JSONDecodeError):
+        return False
+    return (provenance.get('core_git_source') == CANDIDATE_CORE
+            and core_lock.get('source') == CANDIDATE_CORE
+            and core_lock.get('version') == '0.9.0')
+
+
 def verify_inputs(items, mapping, document, target):
     if target not in document['targets']:
         raise ValueError('unreviewed C ABI target')
@@ -170,7 +195,7 @@ def verify_inputs(items, mapping, document, target):
         raise ValueError('C ABI SDK bytes or retained objects differ from reviewed profile')
 
 
-def verify(evidence, binary, target):
+def verify(evidence, binary, target, expected_source_sha):
     spec = importlib.util.spec_from_file_location('cabi_notice_scanner', Path(__file__).with_name('check_embedded_notices.py'))
     scanner = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(scanner)
@@ -197,8 +222,10 @@ def verify(evidence, binary, target):
     inputs = json.loads(read(evidence / 'link-input-fingerprints.json', MAX_FILE))
     verify_inputs(inputs, mapping, document, target)
     provenance = json.loads(read(evidence / 'source-provenance.json', MAX_FILE))
-    if provenance['sdk_archive_sha256'] != SDK_SHA or provenance['source_ref'] != 'b252ccfaed66505952ad63a99663e8b6ff530d62':
+    if provenance['sdk_archive_sha256'] != SDK_SHA:
         raise ValueError('C ABI source/SDK identity differs')
+    if not source_binding(provenance, evidence, expected_source_sha):
+        raise ValueError('C ABI source/core-lock identity differs from the independently expected source')
     report = {'target': target, 'binary_sha256': identity['binary_sha256'], 'notice_sha256': hashlib.sha256(notice).hexdigest(), 'catalog_sha256': CATALOG_SHA, 'sdk_inputs': len(expected['sdk_inputs']), 'retained_runtime_objects': len(expected['retained_objects']), 'source_records': len(document['source_files']), 'scope': 'Actual C ABI DLL resource and target-specific SDK input/source-grant binding; not NAPI compatibility, other targets or historical published artifact clearance.'}
     (evidence / 'native-runtime-verification.json').write_text(json.dumps(report, sort_keys=True, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(report, sort_keys=True))
@@ -207,7 +234,7 @@ def verify(evidence, binary, target):
 if __name__ == '__main__':
     if len(sys.argv) == 4 and sys.argv[1] == 'prepare':
         prepare(Path(sys.argv[2]), sys.argv[3])
-    elif len(sys.argv) == 5 and sys.argv[1] == 'verify':
-        verify(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4])
+    elif len(sys.argv) == 6 and sys.argv[1] == 'verify':
+        verify(Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4], sys.argv[5])
     else:
-        raise SystemExit('usage: cabi_gnullvm_notices.py prepare EVIDENCE TARGET | verify EVIDENCE BINARY TARGET')
+        raise SystemExit('usage: cabi_gnullvm_notices.py prepare EVIDENCE TARGET | verify EVIDENCE BINARY TARGET EXPECTED_SOURCE_SHA')

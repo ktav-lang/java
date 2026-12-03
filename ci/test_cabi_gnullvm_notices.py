@@ -56,6 +56,78 @@ class CabiRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'unexpected C ABI runtime'):
                 MODULE.augment(bundle, self.profile(), target)
 
+    def provenance(self, evidence, **fields):
+        record = {'source_ref': 'b252ccfaed66505952ad63a99663e8b6ff530d62',
+                  'sdk_archive_sha256': MODULE.SDK_SHA}
+        record.update(fields)
+        (evidence / 'source-provenance.json').write_text(
+            __import__('json').dumps(record), encoding='utf-8')
+
+    def candidate_core_lock(self, evidence, source=MODULE.CANDIDATE_CORE, version='0.9.0'):
+        evidence.joinpath('core-provenance.json').write_text(
+            __import__('json').dumps({'source': source, 'version': version}, sort_keys=True),
+            encoding='utf-8')
+
+    def test_historical_binding_accepts_only_exact_legacy_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            evidence = Path(temporary)
+            self.provenance(evidence)
+            self.assertTrue(MODULE.source_binding(
+                __import__('json').loads((evidence / 'source-provenance.json').read_text()),
+                evidence, MODULE.HISTORICAL_SOURCE))
+            self.provenance(evidence, core_git_source=MODULE.CANDIDATE_CORE)
+            self.assertFalse(MODULE.source_binding(
+                __import__('json').loads((evidence / 'source-provenance.json').read_text()),
+                evidence, MODULE.HISTORICAL_SOURCE))
+
+    def test_candidate_requires_independently_passed_exact_source(self):
+        declared = 'c' * 40
+        other = 'a' * 40
+        with tempfile.TemporaryDirectory() as temporary:
+            evidence = Path(temporary)
+            self.provenance(evidence, source_ref=declared)
+            self.assertFalse(MODULE.source_binding(
+                __import__('json').loads((evidence / 'source-provenance.json').read_text()),
+                evidence, declared))
+            self.provenance(evidence, source_ref=declared, core_git_source=MODULE.CANDIDATE_CORE)
+            self.assertFalse(MODULE.source_binding(
+                __import__('json').loads((evidence / 'source-provenance.json').read_text()),
+                evidence, other))
+            self.candidate_core_lock(evidence)
+            self.assertTrue(MODULE.source_binding(
+                __import__('json').loads((evidence / 'source-provenance.json').read_text()),
+                evidence, declared))
+
+    def test_candidate_rejects_unverified_or_drifting_lock_identity(self):
+        declared = 'c' * 40
+        with tempfile.TemporaryDirectory() as temporary:
+            evidence = Path(temporary)
+            self.provenance(evidence, source_ref=declared, core_git_source=MODULE.CANDIDATE_CORE)
+            self.assertFalse(MODULE.source_binding(
+                __import__('json').loads((evidence / 'source-provenance.json').read_text()),
+                evidence, declared))
+            self.candidate_core_lock(evidence, source='git+https://example.invalid/rust?rev=' + declared + '#' + declared)
+            self.assertFalse(MODULE.source_binding(
+                __import__('json').loads((evidence / 'source-provenance.json').read_text()),
+                evidence, declared))
+            self.candidate_core_lock(evidence, version='0.8.1')
+            self.assertFalse(MODULE.source_binding(
+                __import__('json').loads((evidence / 'source-provenance.json').read_text()),
+                evidence, declared))
+            self.candidate_core_lock(evidence)
+            self.assertTrue(MODULE.source_binding(
+                __import__('json').loads((evidence / 'source-provenance.json').read_text()),
+                evidence, declared))
+
+    def test_malformed_source_refs_are_rejected(self):
+        for bogus in ['z' * 40, 'short', 12345, None]:
+            with tempfile.TemporaryDirectory() as temporary:
+                evidence = Path(temporary)
+                record = {'source_ref': bogus, 'sdk_archive_sha256': MODULE.SDK_SHA}
+                (evidence / 'source-provenance.json').write_text(
+                    __import__('json').dumps(record), encoding='utf-8')
+                self.assertFalse(MODULE.source_binding(record, evidence, MODULE.HISTORICAL_SOURCE))
+
     def test_source_hash_and_original_notice_changes_are_rejected(self):
         raw = b'/* Copyright fixture. Permission fixture. */\nint value;\n'
         item = {'source': 'fixture', 'path': 'fixture.c', 'sha256': hashlib.sha256(raw).hexdigest(), 'source_notices': ['/* Copyright fixture. Permission fixture. */']}

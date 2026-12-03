@@ -8,7 +8,7 @@
   (musl) support is planned.
 
 
-The prepared 0.8.1 Windows native distribution uses GNU/LLVM targets
+The prepared 0.9.0-candidate Windows native distribution uses GNU/LLVM targets
 `x86_64-pc-windows-gnullvm` and `aarch64-pc-windows-gnullvm`.
 The existing `windows-amd64` and `windows-arm64` asset names remain
 compatibility identifiers, not MSVC compiler claims. These DLLs require
@@ -29,7 +29,7 @@ the prepared candidate, not a repair of previously published binaries.
   Rust). Поддержка Alpine (musl) — запланирована.
 
 
-Подготовленная Windows native distribution 0.8.1 использует GNU/LLVM targets
+Подготовленная Windows native distribution кандидата 0.9.0 использует GNU/LLVM targets
 `x86_64-pc-windows-gnullvm` и `aarch64-pc-windows-gnullvm`.
 Прежние имена assets `windows-amd64` и `windows-arm64` сохраняются как
 идентификаторы совместимости, а не как указание на компилятор MSVC.
@@ -51,7 +51,7 @@ the prepared candidate, not a repair of previously published binaries.
   (musl)支持已规划。
 
 
-准备中的 0.8.1 Windows 原生发行包使用 GNU/LLVM 目标
+准备中的 0.9.0 候选 Windows 原生发行包使用 GNU/LLVM 目标
 `x86_64-pc-windows-gnullvm` 和 `aarch64-pc-windows-gnullvm`。
 现有的 `windows-amd64`、`windows-arm64` 文件名保留为兼容性标识，
 并不表示使用 MSVC 编译。这些 DLL 在运行时不需要 Rust/LLVM 构建工具

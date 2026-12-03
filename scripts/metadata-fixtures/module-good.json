@@ -3,7 +3,7 @@
   "component": {
     "group": "io.github.ktav-lang",
     "module": "ktav",
-    "version": "0.8.1"
+    "version": "0.9.0"
   },
   "variants": [
     {

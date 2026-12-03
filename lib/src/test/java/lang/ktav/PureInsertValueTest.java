@@ -317,6 +317,27 @@ final class PureInsertValueTest {
                 "base: 0\n\"a,b\": 1\n", o("base", i("0"), "a,b", i("1")));
     }
 
+    /** Rust 1f7c717: verbatim data lines keep significant leading spaces
+     * while only the ((/)) structural markers take the child indent. */
+    @Test void nestedInsertVerbatimDataLeadingSpacesLfAndCrlf() {
+        String value = "    four\n      six";
+        Value expected = o("parent", o("keep", i("1"), "added", s(value)));
+        String lf = "parent: {\n    keep: 1\n    added: ((\n    four\n      six\n    ))\n}\n";
+        String lfSource = "parent: {\n    keep: 1\n}\n";
+        byte[] lfBytes = lfSource.getBytes(StandardCharsets.UTF_8);
+        exactAndTree(lang.ktav.pure.PureKtav.insertValue(lfSource, "parent.added", s(value)), lf, expected);
+        exactAndTree(lang.ktav.pure.PureKtav.insertValueSegments(lfSource, List.of("parent", "added"), s(value)), lf, expected);
+        exactAndTree(lang.ktav.pure.PureKtav.insertValue(lfBytes, "parent.added", s(value)), lf, expected);
+        exactAndTree(lang.ktav.pure.PureKtav.insertValueSegments(lfBytes, List.of("parent", "added"), s(value)), lf, expected);
+        String crlf = "parent: {\r\n    keep: 1\r\n    added: ((\r\n    four\r\n      six\r\n    ))\r\n}\r\n";
+        String crlfSource = "parent: {\r\n    keep: 1\r\n}\r\n";
+        byte[] crlfBytes = crlfSource.getBytes(StandardCharsets.UTF_8);
+        exactAndTree(lang.ktav.pure.PureKtav.insertValue(crlfSource, "parent.added", s(value)), crlf, expected);
+        exactAndTree(lang.ktav.pure.PureKtav.insertValueSegments(crlfSource, List.of("parent", "added"), s(value)), crlf, expected);
+        exactAndTree(lang.ktav.pure.PureKtav.insertValue(crlfBytes, "parent.added", s(value)), crlf, expected);
+        exactAndTree(lang.ktav.pure.PureKtav.insertValueSegments(crlfBytes, List.of("parent", "added"), s(value)), crlf, expected);
+    }
+
     @Test void blockInsertionReindentsVerbatimCloserWithoutChangingData() {
         String source = "parent: {\r\n    keep: 1\r\n}\r\n";
         Value value = o("value", s("first\n)\nlast"));

@@ -26,7 +26,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$GITHUB_REF_NAME" = v0.8.1 || { echo 'tag does not match package version' >&2; exit 1; }
+          test "$GITHUB_REF_NAME" = v0.9.0 || { echo 'tag does not match package version' >&2; exit 1; }
           target="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq '.sha')"
           test "$target" = "$GITHUB_SHA" || { echo 'tag does not match the built commit' >&2; exit 1; }
           accepted="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
@@ -73,7 +73,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/check-publish-metadata.sh
-          for jar in ktav-0.8.1.jar ktav-0.8.1-sources.jar lib-maven-javadoc-0.8.1-javadoc.jar; do
+          for jar in ktav-0.9.0.jar ktav-0.9.0-sources.jar lib-maven-javadoc-0.9.0-javadoc.jar; do
             test -s "lib/build/libs/$jar" || { echo "missing JAR: $jar" >&2; exit 1; }
           done
 
@@ -81,9 +81,9 @@ jobs:
         with:
           name: jars
           path: |
-            lib/build/libs/ktav-0.8.1.jar
-            lib/build/libs/ktav-0.8.1-sources.jar
-            lib/build/libs/lib-maven-javadoc-0.8.1-javadoc.jar
+            lib/build/libs/ktav-0.9.0.jar
+            lib/build/libs/ktav-0.9.0-sources.jar
+            lib/build/libs/lib-maven-javadoc-0.9.0-javadoc.jar
           if-no-files-found: error
 
   # ------------------------------------------------------------------

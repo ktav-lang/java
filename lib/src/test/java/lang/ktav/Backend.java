@@ -40,6 +40,13 @@ interface Backend {
     String editValueSegments(String src, java.util.List<String> segments,
             Value replacement);
 
+    /** Lossless source insertion by textual path (0.9). */
+    String insertValue(String src, String path, Value value);
+
+    /** Lossless source insertion by decoded segments (0.9). */
+    String insertValueSegments(String src, java.util.List<String> segments,
+            Value value);
+
     static Backend nativeBackend() {
         return new Backend() {
             @Override public String name() {
@@ -90,6 +97,16 @@ interface Backend {
             @Override public String editValueSegments(String src,
                     java.util.List<String> segments, Value replacement) {
                 return Ktav.editValueSegments(src, segments, replacement);
+            }
+
+            @Override public String insertValue(String src, String path,
+                    Value value) {
+                return Ktav.insertValue(src, path, value);
+            }
+
+            @Override public String insertValueSegments(String src,
+                    java.util.List<String> segments, Value value) {
+                return Ktav.insertValueSegments(src, segments, value);
             }
         };
     }
@@ -146,6 +163,17 @@ interface Backend {
                     java.util.List<String> segments, Value replacement) {
                 return lang.ktav.pure.PureKtav.editValueSegments(src,
                         segments, replacement);
+            }
+
+            @Override public String insertValue(String src, String path,
+                    Value value) {
+                return lang.ktav.pure.PureKtav.insertValue(src, path, value);
+            }
+
+            @Override public String insertValueSegments(String src,
+                    java.util.List<String> segments, Value value) {
+                return lang.ktav.pure.PureKtav.insertValueSegments(src,
+                        segments, value);
             }
         };
     }
