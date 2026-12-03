@@ -7,7 +7,31 @@ permissions:
   contents: read
 
 jobs:
+  # Bind the exact PR HEAD commit (not the synthetic merge commit): the
+  # distribution below must be built from the reviewed candidate source.
+  bind-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Checked-out source is the exact PR head commit
+        run: |
+          expected="${{ github.event.pull_request.head.sha }}"
+          test -n "$expected" || { echo 'pull request head SHA is unavailable' >&2; exit 1; }
+          actual="$(git rev-parse HEAD)"
+          test "$actual" = "$expected" || { echo "checkout HEAD $actual != expected PR head $expected" >&2; exit 1; }
+          echo "candidate source bound to $actual"
+
   native-distribution:
+    needs: bind-source
     uses: ./.github/workflows/native-distribution.yml
     with:
-      source-ref: b252ccfaed66505952ad63a99663e8b6ff530d62
+      # Current candidate HEAD: the PR's exact head commit, verified by
+      # bind-source and by the rev-parse guards inside the reusable
+      # workflow. The historical 0.8.1 binding source
+      # b252ccfaed66505952ad63a99663e8b6ff530d62 stays valid as a
+      # historical proof in past runs/releases; it must not be reused as
+      # the 0.9.0 candidate source.
+      source-ref: ${{ github.event.pull_request.head.sha }}

@@ -97,7 +97,13 @@ mavenPublishing {
         ),
     )
     publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL, automaticRelease = true)
-    signAllPublications()
+    if (providers.gradleProperty("ktav.candidateInstall").orNull == "true") {
+        require(gradle.startParameter.taskNames == listOf(":lib:publishToMavenLocal")) {
+            "ktav.candidateInstall requires only :lib:publishToMavenLocal"
+        }
+    } else {
+        signAllPublications()
+    }
     coordinates("io.github.ktav-lang", "ktav", project.version.toString())
     pom {
         name.set("ktav")

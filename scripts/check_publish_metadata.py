@@ -4,7 +4,7 @@
 Default mode verifies, without publishing, signing, or any secrets:
   - lib/build/publications/maven/pom-default.xml
   - lib/build/publications/maven/module.json
-  - lib/build/libs/ktav-0.8.1.jar (exact name)
+  - lib/build/libs/ktav-0.9.0.jar (exact name)
 
 All checks are structural (stdlib XML/JSON/zipfile parsing), fail-closed, and
 print "FAIL: <what>" per defect. Exit 0 only if everything passes.
@@ -26,10 +26,10 @@ from xml.etree import ElementTree
 
 GROUP = "io.github.ktav-lang"
 ARTIFACT = "ktav"
-VERSION = "0.8.1"
+VERSION = "0.9.0"
 POM = "lib/build/publications/maven/pom-default.xml"
 MODULE = "lib/build/publications/maven/module.json"
-JAR = "lib/build/libs/ktav-0.8.1.jar"
+JAR = "lib/build/libs/ktav-0.9.0.jar"
 
 # (group, artifact, version, allowed_scopes) — scope None means omitted-or-compile.
 EXPECTED_POM_DEPS = {

@@ -39,9 +39,17 @@ stager = File.read('scripts/stage_java_gnu_release.py')
 %w[ktav_cabi-windows-amd64.dll ktav_cabi-windows-arm64.dll .NOTICE.json .NOTICE.manifest.json check_embedded_notices.py source_ref target].each do |role|
   abort "missing GNU delivery role #{role}" unless stager.include?(role)
 end
-caller = YAML.load_file('.github/workflows/native-distribution-check.yml').fetch('jobs').fetch('native-distribution')
+caller_file = YAML.load_file('.github/workflows/native-distribution-check.yml')
+caller = caller_file.fetch('jobs').fetch('native-distribution')
 abort 'wrong native CI caller' unless caller.fetch('uses') == path
-abort 'native CI source is not pinned' unless caller.fetch('with').fetch('source-ref').match?(/\A[0-9a-f]{40}\z/)
+# The candidate source is the EXACT PR head commit (never the synthetic
+# merge commit), bound by a checkout + rev-parse guard job.
+abort 'native CI source is not the exact PR head' unless caller.fetch('with').fetch('source-ref') == '${{ github.event.pull_request.head.sha }}'
+binder = caller_file.fetch('jobs').fetch('bind-source', nil)
+abort 'missing PR head binding job' unless binder.is_a?(Hash)
+abort 'missing PR head binding job' unless !binder.key?('needs') && binder.fetch('steps').any? { |step| step['run'].to_s.include?('git rev-parse HEAD') }
+abort 'PR head binding guard compares the wrong reference' unless caller_file.to_s.include?('${{ github.event.pull_request.head.sha }}') && binder.fetch('steps').any? { |step| step['run'].to_s.include?('github.event.pull_request.head.sha') }
+abort 'PR head binding job does not gate the distribution' unless caller.fetch('needs').to_s == 'bind-source'
 release = YAML.load_file('.github/workflows/release.yml').fetch('jobs')
 producer = release.fetch('build-native')
 abort 'production native build differs from CI' unless producer.fetch('uses') == path

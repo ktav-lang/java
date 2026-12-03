@@ -4,7 +4,7 @@ plugins {
 
 allprojects {
     group = "io.github.ktav-lang"
-    version = "0.8.1"
+    version = "0.9.0"
 }
 
 subprojects {

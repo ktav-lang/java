@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       source-ref:
-        description: Exact reviewed original 0.8.1 source
+        description: Exact candidate source commit (historical 0.8.1 proof keeps its own default)
         required: true
         type: string
   workflow_dispatch:
@@ -16,7 +16,56 @@ env:
   SOURCE_REF: ${{ inputs.source-ref || 'b252ccfaed66505952ad63a99663e8b6ff530d62' }}
 
 jobs:
+  lock-bootstrap:
+    name: bootstrap single candidate Cargo.lock
+    if: inputs.source-ref != '' && inputs.source-ref != 'b252ccfaed66505952ad63a99663e8b6ff530d62'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source-ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Generate and verify the single candidate lock
+        run: |
+          set -euo pipefail
+          grep -F 'rev = "c1d569f60b7f64fe94b5f022082a52c0bcac194e"' Cargo.toml \
+            || { echo 'workspace does not pin the reviewed core revision' >&2; exit 1; }
+          test "$(git rev-parse HEAD)" = "$SOURCE_REF"
+          cargo generate-lockfile
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import tomllib
+          core = [item for item in tomllib.loads(pathlib.Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
+          expected = {
+              'version': '0.9.0',
+              'source': 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e',
+          }
+          if len(core) != 1:
+              raise SystemExit('expected exactly one ktav core')
+          for field, value in expected.items():
+              if core[0].get(field) != value:
+                  raise SystemExit(f'ktav {field} mismatch: {core[0].get(field)!r}')
+          lock_sha256 = hashlib.sha256(pathlib.Path('Cargo.lock').read_bytes()).hexdigest()
+          pathlib.Path('core-provenance.json').write_text(json.dumps(
+              {'source': expected['source'], 'version': expected['version'], 'lock_sha256': lock_sha256},
+              sort_keys=True) + '\n', encoding='utf-8')
+          print('single candidate lock verified; lock ' + lock_sha256)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-cargo-lock
+          path: |
+            Cargo.lock
+            core-provenance.json
+          if-no-files-found: error
+          retention-days: 7
+
   cabi-gnullvm:
+    needs: lock-bootstrap
+    if: ${{ !cancelled() && (needs.lock-bootstrap.result == 'success' || needs.lock-bootstrap.result == 'skipped') }}
     name: Java GNU C ABI / ${{ matrix.target }}
     runs-on: windows-latest
     timeout-minutes: 45
@@ -73,8 +122,11 @@ jobs:
               raise SystemExit('unexpected Java candidate source')
           source = Path('crates/cabi/src/lib.rs')
           original = source.read_bytes()
-          if hashlib.sha256(original).hexdigest() != '366ac4117d41bcd765443bb6b1218093082112d49cb27da85be08f5025b12e30':
+          historical = os.environ['SOURCE_REF'] == 'b252ccfaed66505952ad63a99663e8b6ff530d62'
+          if historical and hashlib.sha256(original).hexdigest() != '366ac4117d41bcd765443bb6b1218093082112d49cb27da85be08f5025b12e30':
               raise SystemExit('original Java C ABI source differs')
+          if not historical:
+              (Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-original-source.sha256').write_text(hashlib.sha256(original).hexdigest() + '\n', encoding='utf-8')
           stage = Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-tools'
           overlay = ['crates/cabi/build.rs', 'crates/cabi/src/lib.rs']
           baseline = {name: hashlib.sha256(Path(name).read_bytes()).hexdigest() if Path(name).is_file() else None for name in overlay}
@@ -86,18 +138,39 @@ jobs:
                       raise SystemExit('existing Java build hook requires review')
                   shutil.copyfile(path, destination)
           hook = b'include!(concat!(env!("OUT_DIR"), "/native_notices.rs"));'
-          if hook in original:
-              raise SystemExit('unexpected original notice overlay')
-          source.write_bytes(original + bytes([10, 10]) + hook + bytes([10]))
+          if historical:
+              if hook in original:
+                  raise SystemExit('unexpected original notice overlay')
+              source.write_bytes(original + bytes([10, 10]) + hook + bytes([10]))
+          else:
+              # The 0.9.0 candidate source already carries its native
+              # notice resource hook: never re-apply the legacy overlay.
+              # Bind the EXACT source identity instead — the hook must
+              # occur exactly once and the whole file must hash to the
+              # reviewed candidate bytes recorded below.
+              if original.count(hook) != 1:
+                  raise SystemExit('candidate native notice resource hook is missing or duplicated')
+              if hashlib.sha256(original).hexdigest() != 'eb69a5d46243e2527fdbf32de4b7cd6fb3ab1638bfc6174e4d06f72115f3c6e3':
+                  raise SystemExit('candidate C ABI source identity differs')
           protected = ['Cargo.toml', 'crates', 'lib', 'tests', 'root-docs', 'pom.xml']
           changed = set(subprocess.check_output(['git', 'diff', '--name-only', '--', *protected], text=True).splitlines())
           changed.update(subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '--', *protected], text=True).splitlines())
-          if changed != set(overlay):
-              raise SystemExit('Java candidate changed protected source beyond notice metadata')
-          lock = Path('ci/java-windows-gnu.lock').read_bytes()
-          if hashlib.sha256(lock).hexdigest() != 'a7066ecc92727ae12c3905cbf1a2b73266da609773356f725e931682381b7a8b':
-              raise SystemExit('reviewed Java lock differs')
-          Path('Cargo.lock').write_bytes(lock)
+          # Historical proof: the legacy overlay MUST touch exactly the
+          # overlay files. Candidate: the hook is already committed, so
+          # NOTHING inside the protected trees may change.
+          expected_changed = set(overlay) if historical else set()
+          if changed != expected_changed:
+              raise SystemExit(
+                  'Java candidate changed protected source beyond notice metadata; '
+                  'expected=' + sorted(expected_changed).__repr__() + ' actual=' + sorted(changed).__repr__())
+          if historical:
+              lock = Path('ci/java-windows-gnu.lock').read_bytes()
+              if hashlib.sha256(lock).hexdigest() != 'a7066ecc92727ae12c3905cbf1a2b73266da609773356f725e931682381b7a8b':
+                  raise SystemExit('reviewed Java lock differs')
+              Path('Cargo.lock').write_bytes(lock)
+          # New candidate: no historical lock bytes are reused; Cargo.lock
+          # is generated after the toolchain step and bound by strict
+          # git provenance in the "Prepare locked ..." step below.
           record = {name: {'baseline_sha256': baseline[name], 'compiled_sha256': hashlib.sha256(Path(name).read_bytes()).hexdigest()} for name in overlay}
           (Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-source-overlay.json').write_text(json.dumps(record, sort_keys=True, indent=2) + '\n', encoding='utf-8')
       - uses: actions/setup-python@v5
@@ -117,9 +190,16 @@ jobs:
           import sys
           for pattern in ['test_embedded_notices.py', 'test_rust_compiler_notices.py', 'test_cabi_gnullvm_notices.py']:
               subprocess.run([sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'ci', '-p', pattern, '-v'], check=True)
+      - name: Fetch the single bootstrapped candidate lock (PR runs)
+        if: env.SOURCE_REF != 'b252ccfaed66505952ad63a99663e8b6ff530d62'
+        uses: actions/download-artifact@v4
+        with:
+          name: candidate-cargo-lock
+          path: ${{ runner.temp }}/candidate-lock
       - name: Prepare locked Java Cargo compiler and runtime grants
         shell: python
         run: |
+          import hashlib
           import json
           import os
           import shutil
@@ -127,11 +207,49 @@ jobs:
           import sys
           import tomllib
           from pathlib import Path
-          core = [item for item in tomllib.loads(Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
-          if len(core) != 1 or core[0]['version'] != '0.8.1' or core[0]['checksum'] != '7140dfe2fa6c320e74768cd6a637828c2d26f81746254f4fcd805f3993bd3fd5':
-              raise SystemExit('original registry core identity differs')
+          # The lock bytes must EXIST and be verified before the first
+          # read: historical binds the reviewed lock bytes in the bind
+          # step; the candidate GENERATES the lock from the pinned git
+          # core here. Both CPU matrix targets build against the SAME
+          # generated lock, whose sha256 is recorded in the evidence
+          # provenance (no invented hashes).
+          if os.environ['SOURCE_REF'] == 'b252ccfaed66505952ad63a99663e8b6ff530d62':
+              if not Path('Cargo.lock').is_file():
+                  raise SystemExit('historical reviewed lock missing before verification')
+              core = [item for item in tomllib.loads(Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
+              if len(core) != 1:
+                  raise SystemExit('expected exactly one ktav core')
+              if core[0]['version'] != '0.8.1' or core[0]['checksum'] != '7140dfe2fa6c320e74768cd6a637828c2d26f81746254f4fcd805f3993bd3fd5':
+                  raise SystemExit('original registry core identity differs')
+          else:
+              if 'rev = "c1d569f60b7f64fe94b5f022082a52c0bcac194e"' not in Path('Cargo.toml').read_text():
+                  raise SystemExit('workspace does not pin the reviewed core revision')
+              lock_dir = Path(os.environ['RUNNER_TEMP']) / 'candidate-lock'
+              provenance_record = json.loads((lock_dir / 'core-provenance.json').read_bytes())
+              lock = (lock_dir / 'Cargo.lock').read_bytes()
+              if provenance_record['lock_sha256'] != hashlib.sha256(lock).hexdigest():
+                  raise SystemExit('bootstrapped Cargo.lock differs from its recorded provenance')
+              Path('Cargo.lock').write_bytes(lock)
+              core = [item for item in tomllib.loads(Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
+              if len(core) != 1:
+                  raise SystemExit('expected exactly one ktav core')
+              expected = {'version': '0.9.0', 'source': 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e'}
+              for field, value in expected.items():
+                  if core[0].get(field) != value:
+                      raise SystemExit(f'candidate core git provenance differs: {field}={core[0].get(field)!r}')
+              candidate_lock_sha256 = hashlib.sha256(Path('Cargo.lock').read_bytes()).hexdigest()
           evidence = Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-evidence'
           subprocess.run([sys.executable, 'scripts/prepare_cabi_notices.py', str(evidence)], check=True)
+          if os.environ['SOURCE_REF'] != 'b252ccfaed66505952ad63a99663e8b6ff530d62':
+              # prepare_cabi_notices copies the verified root Cargo.lock
+              # into the evidence; bind it and the provenance record here,
+              # after prepare, so nothing rewrites them.
+              if Path('Cargo.lock').read_bytes() != (evidence / 'Cargo.lock').read_bytes():
+                  raise SystemExit('prepared evidence lock differs from the verified candidate lock')
+              provenance_record = provenance_record or {'source': expected['source'], 'version': expected['version'], 'lock_sha256': candidate_lock_sha256}
+              if provenance_record['lock_sha256'] != candidate_lock_sha256:
+                  raise SystemExit('candidate provenance lock sha differs from the verified lock')
+              (evidence / 'core-provenance.json').write_text(json.dumps(provenance_record, sort_keys=True) + '\n', encoding='utf-8')
           for name in ['LICENSE-MIT', 'LICENSE-APACHE']:
               shutil.copyfile(name, evidence / name)
           profile = json.loads(Path('ci/rust-compiler-notices.json').read_bytes())
@@ -183,7 +301,7 @@ jobs:
               raise SystemExit('candidate compiler missing')
           evidence = root / 'cabi-gnullvm-evidence'
           (evidence / 'compiler-version.txt').write_bytes(subprocess.check_output([str(compiler), '--version']))
-          record = {'source_ref': os.environ['SOURCE_REF'], 'tooling_ref': os.environ['GITHUB_SHA'], 'target': os.environ['CABI_TARGET'], 'sdk_archive_sha256': checksum.hexdigest(), 'sdk_source': url, 'notice_overlay': json.loads((root / 'cabi-gnullvm-source-overlay.json').read_text(encoding='utf-8')), 'coverage': 'Original Java 0.8.1 C ABI GNU candidate; separate host-language consumers required before production integration. No historical asset clearance.'}
+          record = {'source_ref': os.environ['SOURCE_REF'], 'tooling_ref': os.environ['GITHUB_SHA'], 'target': os.environ['CABI_TARGET'], 'sdk_archive_sha256': checksum.hexdigest(), 'sdk_source': url, 'core_git_source': (None if os.environ['SOURCE_REF'] == 'b252ccfaed66505952ad63a99663e8b6ff530d62' else 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e'), 'notice_overlay': json.loads((root / 'cabi-gnullvm-source-overlay.json').read_text(encoding='utf-8')), 'coverage': ('Original Java 0.8.1 C ABI GNU candidate; separate host-language consumers required before production integration. No historical asset clearance.' if os.environ['SOURCE_REF'] == 'b252ccfaed66505952ad63a99663e8b6ff530d62' else 'Java 0.9.0 candidate C ABI GNU build from git-pinned core c1d569f60b7f64fe94b5f022082a52c0bcac194e; separate host-language consumers required before production integration. No historical asset clearance.')}
           (evidence / 'source-provenance.json').write_text(json.dumps(record, sort_keys=True, indent=2) + '\n', encoding='utf-8')
           key = 'CARGO_TARGET_' + os.environ['CABI_TARGET'].upper().replace('-', '_') + '_LINKER'
           flags = ['-C', 'target-feature=+crt-static', '-C', 'link-arg=-Wl,-Map,' + (evidence / 'native-link.map').as_posix(), '-C', 'link-arg=-Wl,--reproduce=' + (root / 'cabi-gnullvm-link.tar').as_posix()]
@@ -233,9 +351,20 @@ jobs:
           if not imports or not all(os_import(name) for name in imports):
               raise SystemExit('C ABI candidate imports a non-OS runtime DLL: ' + repr(imports))
           exports = re.findall(rb'^\s*Name: (ktav_[^\r\n]+)\s*$', pe, re.M)
-          expected_exports = {b'ktav_loads', b'ktav_loads_strict', b'ktav_dumps', b'ktav_dumps_force_strings', b'ktav_emit_canonical', b'ktav_format', b'ktav_canonical_from_source', b'ktav_free', b'ktav_version', b'ktav_abi_version'}
-          if len(exports) != 10 or set(exports) != expected_exports:
-              raise SystemExit('original callable C ABI export set differs')
+          # Exact equality per branch: the historical 0.8.1 proof keeps
+          # the ten ABI-1 exports; the 0.9.0 candidate MUST export all
+          # eighteen ABI-2 symbols (the original ten plus the eight
+          # source-edit symbols). Negative control: a candidate DLL with
+          # exactly the legacy ABI-1 set is rejected too.
+          expected_exports_abi1 = {b'ktav_loads', b'ktav_loads_strict', b'ktav_dumps', b'ktav_dumps_force_strings', b'ktav_emit_canonical', b'ktav_format', b'ktav_canonical_from_source', b'ktav_free', b'ktav_version', b'ktav_abi_version'}
+          expected_exports_abi2 = expected_exports_abi1 | {b'ktav_edit_value', b'ktav_edit_value_segments', b'ktav_insert_value', b'ktav_insert_value_segments', b'ktav_remove_value', b'ktav_remove_value_segments', b'ktav_rename_key', b'ktav_rename_key_segments'}
+          actual_exports = set(exports)
+          if os.environ['SOURCE_REF'] == 'b252ccfaed66505952ad63a99663e8b6ff530d62':
+              if len(exports) != 10 or actual_exports != expected_exports_abi1:
+                  raise SystemExit('original callable C ABI export set differs; expected=' + sorted(expected_exports_abi1).__repr__() + ' actual=' + sorted(actual_exports).__repr__())
+          else:
+              if len(exports) != 18 or actual_exports != expected_exports_abi2:
+                  raise SystemExit('candidate callable C ABI export set differs from ABI 2; expected=' + sorted(expected_exports_abi2).__repr__() + ' actual=' + sorted(actual_exports).__repr__())
           if len(re.findall(rb'^\s*Name: KTAV_THIRD_PARTY_NOTICES\s*$', pe, re.M)) != 1:
               raise SystemExit('C ABI notice static export missing')
           link_map = evidence / 'native-link.map'
@@ -293,7 +422,7 @@ jobs:
               raise SystemExit('candidate changed the reviewed Cargo lock')
           result = {'target': os.environ['CABI_TARGET'], 'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'map_sha256': hashlib.sha256(link_map.read_bytes()).hexdigest(), 'machine': int(os.environ['CABI_MACHINE']), 'imports': imports, 'exports': [name.decode('ascii') for name in exports], 'sdk_legal_files': len(legal), 'coverage': 'Actual PE/input identity; source-bound runtime/resource verification is recorded separately in native-runtime-verification.json.'}
           (evidence / 'native-verification.json').write_text(json.dumps(result, sort_keys=True, indent=2) + '\n', encoding='utf-8')
-          subprocess.run([sys.executable, '-I', 'scripts/cabi_gnullvm_notices.py', 'verify', str(evidence), str(binary), os.environ['CABI_TARGET']], check=True)
+          subprocess.run([sys.executable, '-I', 'scripts/cabi_gnullvm_notices.py', 'verify', str(evidence), str(binary), os.environ['CABI_TARGET'], os.environ['SOURCE_REF']], check=True)
       - name: Load the actual x64 C ABI with SDK paths removed
         if: matrix.target == 'x86_64-pc-windows-gnullvm'
         shell: python
@@ -478,7 +607,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -I scripts/stage_java_gnu_release.py "$RUNNER_TEMP/java-gnu-delivered" "$RUNNER_TEMP/java-gnu-release" '${{ matrix.target }}'
+          python -I scripts/stage_java_gnu_release.py "$RUNNER_TEMP/java-gnu-delivered" "$RUNNER_TEMP/java-gnu-release" '${{ matrix.target }}' --expected-source "$SOURCE_REF"
       - uses: actions/upload-artifact@v4
         with:
           name: native-distribution-${{ matrix.target }}

@@ -146,12 +146,19 @@ jobs:
         with:
           tool: cargo-zigbuild
 
-      - name: Verify published Rust core provenance
+      - name: Verify candidate core git provenance
         shell: bash
         run: |
           set -euo pipefail
+          # The 0.9.0 candidate consumes the core STRICTLY from the pinned
+          # git revision (it is not published on crates.io). Verify the
+          # exact git-source URL, the exact full resolved SHA, and the
+          # core package version in the lockfile that the --locked builds
+          # below actually use — identity of the built source without any
+          # invented registry checksum.
+          grep -F 'rev = "c1d569f60b7f64fe94b5f022082a52c0bcac194e"' Cargo.toml \
+            || { echo 'workspace does not pin the reviewed core revision' >&2; exit 1; }
           cargo generate-lockfile
-          cargo update -p ktav --precise 0.8.1
           python3 - <<'PY'
           import tomllib
           with open('Cargo.lock', 'rb') as source:
@@ -160,14 +167,13 @@ jobs:
           if len(core) != 1:
               raise SystemExit('expected exactly one ktav core')
           expected = {
-              'version': '0.8.1',
-              'source': 'registry+https://github.com/rust-lang/crates.io-index',
-              'checksum': '7140dfe2fa6c320e74768cd6a637828c2d26f81746254f4fcd805f3993bd3fd5',
+              'version': '0.9.0',
+              'source': 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e',
           }
           for field, value in expected.items():
               if core[0].get(field) != value:
                   raise SystemExit(f'ktav {field} mismatch: {core[0].get(field)!r}')
-          print('published ktav 0.8.1 core provenance verified')
+          print('candidate ktav 0.9.0 core resolved from the exact pinned git revision')
           PY
 
       - uses: taiki-e/install-action@v2

@@ -227,7 +227,7 @@ final class EditSplice {
         }
         String normalized = rendered;
         if (normalized.endsWith("\n")) normalized = normalized.substring(0, normalized.length() - 1);
-        String out = reindentInsert(normalized, indent, eol);
+        String out = reindentInsert(normalized, indent, eol, false);
         return out;
     }
 
@@ -926,7 +926,26 @@ final class EditSplice {
                 throw EditError.unsupported(
                         "replacement is not representable: " + e.getMessage());
             }
-            return new Planned(reindent(rendered, pc.indent, pc.eol), false);
+            if (rendered.endsWith("\n")) {
+                rendered = rendered.substring(0, rendered.length() - 1);
+            }
+            // Block compound body: the pretty root OBJECT render omits the
+            // container braces, so they are re-introduced with the body one
+            // level under the target pair line; the root ARRAY render
+            // already carries its own "[" / "]" and is only re-indented.
+            // Verbatim data lines are never re-indented (Rust 1f7c717
+            // parity).
+            if (replacement instanceof Value.Obj) {
+                return new Planned(
+                        "{" + pc.eol
+                                + reindentInsert(rendered, pc.indent + "    ",
+                                        pc.eol, true)
+                                + pc.eol + pc.indent + "}",
+                        false);
+            }
+            return new Planned(
+                    reindentInsert(rendered, pc.indent, pc.eol, true),
+                    false);
         }
         return new Planned(scalarBody(replacement), false);
     }
@@ -1028,35 +1047,6 @@ final class EditSplice {
         sub.slot = EditTree.Slot.BLOCK;
         Planned p = planValue(replacement, sub);
         return new Plan(b0, "", "", p.body);
-    }
-
-    /** Pretty render re-indented under the target's indent; verbatim block interiors untouched. */
-    private static String reindent(String doc, String indent, String eol) {
-        StringBuilder out = new StringBuilder(doc.length());
-        boolean inVerbatim = false;
-        String[] lines = doc.split("\n", -1);
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i];
-            if (line.startsWith("    ")) {
-                line = line.substring(4);
-            }
-            boolean verbatimOpen = line.endsWith("((");
-            boolean verbatimClose = trim(line).equals("))");
-            if (i > 0) {
-                out.append(eol);
-                boolean skipPrefix = inVerbatim || line.isEmpty();
-                if (!skipPrefix) {
-                    out.append(indent);
-                }
-            }
-            out.append(line);
-            if (verbatimOpen) {
-                inVerbatim = true;
-            } else if (verbatimClose) {
-                inVerbatim = false;
-            }
-        }
-        return out.toString();
     }
 
     // ── Line helpers ────────────────────────────────────────────────────
@@ -1300,27 +1290,41 @@ final class EditSplice {
         return scanDecPart(s, i);
     }
 
-    private static String reindentInsert(String doc, String indent, String eol) {
+    private static String reindentInsert(String doc, String indent,
+            String eol, boolean prefixFirst) {
         StringBuilder out = new StringBuilder(doc.length());
         boolean inVerbatim = false;
         String[] lines = doc.split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i];
             int leading = 0;
-            while (leading < line.length() && line.charAt(leading) == ' ') leading++;
+            while (leading < line.length() && line.charAt(leading) == ' ') {
+                leading++;
+            }
             String trimmed = line.substring(leading);
             boolean closingMarker = inVerbatim && trim(line).equals("))");
             boolean opens = !inVerbatim && trimmed.endsWith("((");
-            if (i > 0) out.append(eol);
+            if (i > 0) {
+                out.append(eol);
+            }
             if (closingMarker) {
                 out.append(indent).append(line);
                 inVerbatim = false;
             } else if (inVerbatim) {
                 out.append(line);
+            } else if (i == 0 && !prefixFirst) {
+                out.append(line);
+                if (opens) {
+                    inVerbatim = true;
+                }
             } else {
-                if (i == 0) out.append(line);
-                else out.append(indent).append(line);
-                if (opens) inVerbatim = true;
+                if (!line.isEmpty()) {
+                    out.append(indent);
+                }
+                out.append(line);
+                if (opens) {
+                    inVerbatim = true;
+                }
             }
         }
         return out.toString();

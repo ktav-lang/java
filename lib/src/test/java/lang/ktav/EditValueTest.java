@@ -14,7 +14,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 /**
  * Verbatim port of the reference layout regressions
  * ({@code tests/suite/api/text/edit_value/layout.rs}, 22 named tests,
- * every tabular subcase, exact source/expected bytes). Every case runs
+ * every tabular subcase, exact source/expected bytes). Cases 23–26
+ * (0.9 prep; 26 covers insertion through the native facade too) are supplementary Rust 1f7c717 parity checks: verbatim
+ * data lines with significant leading spaces survive reindentation
+ * byte-exact. Every case runs
  * BOTH API forms (textual path + decoded segments) on BOTH backends;
  * the engine's own semantic verification covers the reference's
  * {@code parse(result) == wanted} assertion.
@@ -330,6 +333,85 @@ final class EditValueTest {
         }
     }
 
+    // ── 23 ── 0.9 prep, Rust 1f7c717 parity ─────────────────────────────
+
+    private static final String LEADING = "    four\n      six";
+
+    /** String replacement in a nested block object: markers take the
+     * pair indent, verbatim data lines keep their leading spaces. */
+    private static void stringReplaceKeepsVerbatimLeadingSpaces(Backend b) {
+        String name = "string_replace_keeps_verbatim_leading_spaces";
+        check(b, "parent: {\n    keep: old\n}\n",
+                List.of("parent", "keep"), s(LEADING),
+                "parent: {\n    keep: ((\n    four\n      six\n    ))\n}\n", name);
+        check(b, "parent: {\r\n    keep: old\r\n}\r\n",
+                List.of("parent", "keep"), s(LEADING),
+                "parent: {\r\n    keep: ((\r\n    four\r\n      six\r\n    ))\r\n}\r\n",
+                name);
+    }
+
+    /** Inline→block promotion with a leading-space multiline string:
+     * structural markers reindent, data lines stay byte-exact. */
+    private static void promotionKeepsVerbatimLeadingSpaces(Backend b) {
+        String name = "promotion_keeps_verbatim_leading_spaces";
+        check(b,
+                "## top\na: [{x: old, untouched: [1, 2]}, {keep: yes}]\nz: keep\n",
+                List.of("a", "0", "x"), s(LEADING),
+                "## top\na: [\n    {\n        x: ((\n    four\n      six\n        ))\n"
+                        + "        untouched: [1, 2]\n    }\n    {keep: yes}\n]"
+                        + "\nz: keep\n",
+                name);
+        check(b,
+                "## top\r\na: [{x: old, untouched: [1, 2]}, {keep: yes}]\r\nz: keep\r\n",
+                List.of("a", "0", "x"), s(LEADING),
+                "## top\r\na: [\r\n    {\r\n        x: ((\r\n    four\r\n      six\r\n        ))\r\n"
+                        + "        untouched: [1, 2]\r\n    }\r\n    {keep: yes}\r\n]"
+                        + "\r\nz: keep\r\n",
+                name);
+    }
+
+    /** Replacing a block object with an object holding the string:
+     * container braces re-emitted, pairs one level under the target,
+     * verbatim data preserved. */
+    private static void blockObjectReplaceKeepsVerbatimLeadingSpaces(Backend b) {
+        String name = "block_object_replace_keeps_verbatim_leading_spaces";
+        Value replacement = obj("value", s(LEADING));
+        check(b, "parent: {\n    child: {\n        keep: 1\n    }\n}\n",
+                List.of("parent", "child"), replacement,
+                "parent: {\n    child: {\n        value: ((\n    four\n      six\n        ))\n    }\n}\n",
+                name);
+        check(b, "parent: {\r\n    child: {\r\n        keep: 1\r\n    }\r\n}\r\n",
+                List.of("parent", "child"), replacement,
+                "parent: {\r\n    child: {\r\n        value: ((\r\n    four\r\n      six\r\n        ))\r\n    }\r\n}\r\n",
+                name);
+    }
+
+    /** Insertion into a nested object with the leading-space string:
+     * native facade AND pure, both API forms, LF and CRLF. */
+    private static void insertKeepsVerbatimLeadingSpaces(Backend b) {
+        String name = "insert_keeps_verbatim_leading_spaces";
+        Value expected = obj("parent", obj("keep", new Value.Int("1"),
+                "added", s(LEADING)));
+        String lfOut = "parent: {\n    keep: 1\n    added: ((\n    four\n      six\n    ))\n}\n";
+        assertEquals(lfOut,
+                b.insertValue("parent: {\n    keep: 1\n}\n", "parent.added",
+                        s(LEADING)), name + " [textual]");
+        assertEquals(lfOut,
+                b.insertValueSegments("parent: {\n    keep: 1\n}\n",
+                        List.of("parent", "added"), s(LEADING)),
+                name + " [segments]");
+        assertEquals(expected, b.loads(lfOut), name + " [reparse]");
+        String crlfOut = "parent: {\r\n    keep: 1\r\n    added: ((\r\n    four\r\n      six\r\n    ))\r\n}\r\n";
+        assertEquals(crlfOut,
+                b.insertValue("parent: {\r\n    keep: 1\r\n}\r\n",
+                        "parent.added", s(LEADING)), name + " [textual]");
+        assertEquals(crlfOut,
+                b.insertValueSegments("parent: {\r\n    keep: 1\r\n}\r\n",
+                        List.of("parent", "added"), s(LEADING)),
+                name + " [segments]");
+        assertEquals(expected, b.loads(crlfOut), name + " [reparse]");
+    }
+
     // ── runners ─────────────────────────────────────────────────────────
 
     private static final String[] NAMES = {
@@ -355,6 +437,10 @@ final class EditValueTest {
             "reopened_inline_parent_promotes_only_its_physical_definition",
             "impossible_block_encoding_keeps_valid_inline_form",
             "unsafe_comment_loss_still_fails_closed",
+            "string_replace_keeps_verbatim_leading_spaces",
+            "promotion_keeps_verbatim_leading_spaces",
+            "block_object_replace_keeps_verbatim_leading_spaces",
+            "insert_keeps_verbatim_leading_spaces",
     };
 
     private static void runCase(Backend b, String name) {
@@ -403,6 +489,14 @@ final class EditValueTest {
                     impossibleBlockEncodingKeepsValidInlineForm(b);
             case "unsafe_comment_loss_still_fails_closed" ->
                     unsafeCommentLossStillFailsClosed(b);
+            case "string_replace_keeps_verbatim_leading_spaces" ->
+                    stringReplaceKeepsVerbatimLeadingSpaces(b);
+            case "promotion_keeps_verbatim_leading_spaces" ->
+                    promotionKeepsVerbatimLeadingSpaces(b);
+            case "block_object_replace_keeps_verbatim_leading_spaces" ->
+                    blockObjectReplaceKeepsVerbatimLeadingSpaces(b);
+            case "insert_keeps_verbatim_leading_spaces" ->
+                    insertKeepsVerbatimLeadingSpaces(b);
             default -> throw new AssertionError("unknown case " + name);
         }
     }
