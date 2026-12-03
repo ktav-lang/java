@@ -10,7 +10,7 @@ pluginManagement {
             filter {
                 includeModule("com.google.code.gson", "gson")
             }
-            repository {
+            forRepository {
                 mavenCentral()
             }
         }

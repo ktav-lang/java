@@ -57,8 +57,8 @@ class NativeDistributionContractTests(unittest.TestCase):
 
     def test_missing_head_binding_job_is_rejected(self):
         self.reject('.github/workflows/native-distribution-check.yml',
-                    '  bind-source: ' + chr(10),
-                    '  bind-source-unused: ' + chr(10),
+                    '  bind-source:\n',
+                    '  bind-source-unused:\n',
                     'missing PR head binding job')
 
     def test_head_binding_without_rev_parse_is_rejected(self):
