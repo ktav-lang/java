@@ -45,7 +45,8 @@ abort 'wrong native CI caller' unless caller.fetch('uses') == path
 # The candidate source is the EXACT PR head commit (never the synthetic
 # merge commit), bound by a checkout + rev-parse guard job.
 abort 'native CI source is not the exact PR head' unless caller.fetch('with').fetch('source-ref') == '${{ github.event.pull_request.head.sha }}'
-binder = caller_file.fetch('jobs').fetch('bind-source')
+binder = caller_file.fetch('jobs').fetch('bind-source', nil)
+abort 'missing PR head binding job' unless binder.is_a?(Hash)
 abort 'missing PR head binding job' unless !binder.key?('needs') && binder.fetch('steps').any? { |step| step['run'].to_s.include?('git rev-parse HEAD') }
 abort 'PR head binding guard compares the wrong reference' unless caller_file.to_s.include?('${{ github.event.pull_request.head.sha }}') && binder.fetch('steps').any? { |step| step['run'].to_s.include?('github.event.pull_request.head.sha') }
 abort 'PR head binding job does not gate the distribution' unless caller.fetch('needs').to_s == 'bind-source'

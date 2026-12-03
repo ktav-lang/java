@@ -27,6 +27,8 @@ def candidate_core_identity(evidence, expected_source_sha):
         raise ValueError('candidate core lock provenance missing or unreadable')
     if core_lock.get('source') != CANDIDATE_CORE or core_lock.get('version') != '0.9.0':
         raise ValueError('candidate core lock identity differs')
+    if core_lock.get('lock_sha256') != hashlib.sha256((evidence / 'Cargo.lock').read_bytes()).hexdigest():
+        raise ValueError('candidate staged against a different Cargo.lock')
     import tomllib
     lock = tomllib.loads((evidence / 'Cargo.lock').read_text())
     cores = [item for item in lock.get('package', []) if item['name'] == 'ktav']

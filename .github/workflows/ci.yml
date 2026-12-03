@@ -196,10 +196,29 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: Install the candidate package into an isolated maven repo
-        run: >
-          ./gradlew :lib:publishToMavenLocal
-          -Dmaven.repo.local="$RUNNER_TEMP/maven-local"
-          -Pktav.candidateInstall=true --no-daemon --stacktrace
+        run: |
+          set -euo pipefail
+          # ONLY download errors (Maven Central HTTP 429) are retried
+          # with growing backoff; any other failure (tests, signing,
+          # assertions) fails immediately. The rate limit is respected:
+          # versions and signing policy are untouched.
+          attempt=1
+          while true; do
+            if ./gradlew :lib:publishToMavenLocal \
+                -Dmaven.repo.local="$RUNNER_TEMP/maven-local" \
+                -Pktav.candidateInstall=true --no-daemon --stacktrace \
+                2>&1 | tee "$RUNNER_TEMP/install-attempt.log"; then
+              exit 0
+            fi
+            grep -Eq "Received status code 429|Too Many Requests" "$RUNNER_TEMP/install-attempt.log" \
+              || { echo 'non-download Gradle failure is not retried' >&2; exit 1; }
+            if [ "$attempt" -ge 4 ]; then
+              echo 'download still rate limited after retries' >&2
+              exit 1
+            fi
+            sleep $((attempt * 20))
+            attempt=$((attempt + 1))
+          done
       - name: Installed 0.9.0 artifact is exactly the built jar
         run: |
           set -euo pipefail
@@ -231,11 +250,28 @@ jobs:
           test "$(sha256sum < "$jar" | cut -d' ' -f1)" = "$(sha256sum < lib/build/libs/ktav-0.9.0.jar | cut -d' ' -f1)"
           echo "installed jar is byte-identical to the built candidate jar"
       - name: Host consumer resolves and runs the installed package via the project wrapper
-        run: >
-          ./gradlew -p ci/host-consumer verifyResolved run
-          -Dmaven.repo.local="$RUNNER_TEMP/maven-local"
-          -PinstalledJarChecksum="$(sha256sum < "$RUNNER_TEMP/maven-local/io/github/ktav-lang/ktav/0.9.0/ktav-0.9.0.jar" | cut -d' ' -f1)"
-          --no-daemon --stacktrace
+        run: |
+          set -euo pipefail
+          checksum="$(sha256sum < "$RUNNER_TEMP/maven-local/io/github/ktav-lang/ktav/0.9.0/ktav-0.9.0.jar" | cut -d' ' -f1)"
+          # Same download-only 429 backoff as the install step above;
+          # consumer assertion failures are never retried.
+          attempt=1
+          while true; do
+            if ./gradlew -p ci/host-consumer verifyResolved run \
+                -Dmaven.repo.local="$RUNNER_TEMP/maven-local" \
+                -PinstalledJarChecksum="$checksum" --no-daemon --stacktrace \
+                2>&1 | tee "$RUNNER_TEMP/consumer-attempt.log"; then
+              exit 0
+            fi
+            grep -Eq "Received status code 429|Too Many Requests" "$RUNNER_TEMP/consumer-attempt.log" \
+              || { echo 'non-download Gradle failure is not retried' >&2; exit 1; }
+            if [ "$attempt" -ge 4 ]; then
+              echo 'download still rate limited after retries' >&2
+              exit 1
+            fi
+            sleep $((attempt * 20))
+            attempt=$((attempt + 1))
+          done
 
   lint-rust:
     name: rust clippy + fmt
@@ -427,12 +463,31 @@ jobs:
             rustc --version
             cargo --version
             java -version
-            for round in 1 2 3 4 5; do
+            bench_gradle() {
+            local side="$1" attempt=1 log
+            # ONLY download errors (HTTP 429) are retried; benchmark
+            # assertion failures fail immediately.
+            log="$(mktemp)"
+            while true; do
+              if JAVA_TOOL_OPTIONS='-Dktav.bench.repeats=1' KTAV_LIB_PATH="$GITHUB_WORKSPACE/$side/target/release/libktav_cabi.so" \
+                  ./"$side"/gradlew -p "$side" :lib:sourceEditBenchmark --no-daemon --stacktrace \
+                  2>&1 | tee "$log"; then
+                return 0
+              fi
+              grep -Eq "Received status code 429|Too Many Requests" "$log" || return 1
+              if [ "$attempt" -ge 4 ]; then
+                echo 'download still rate limited after retries' >&2
+                return 1
+              fi
+              sleep $((attempt * 20))
+              attempt=$((attempt + 1))
+            done
+          }
+          for round in 1 2 3 4 5; do
               if (( round % 2 == 1 )); then first=baseline; second=candidate; else first=candidate; second=baseline; fi
               for side in "$first" "$second"; do
                 echo "===== round=${round} side=${side} ====="
-                JAVA_TOOL_OPTIONS='-Dktav.bench.repeats=1' KTAV_LIB_PATH="$GITHUB_WORKSPACE/$side/target/release/libktav_cabi.so" \
-                  ./"$side"/gradlew -p "$side" :lib:sourceEditBenchmark --no-daemon --stacktrace
+                bench_gradle "$side"
               done
             done
           } 2>&1 | tee source-edit-benchmark.log

@@ -182,9 +182,12 @@ def source_binding(provenance, evidence, expected_source_sha):
         core_lock = json.loads(read(evidence / 'core-provenance.json', MAX_FILE))
     except (ValueError, json.JSONDecodeError):
         return False
-    return (provenance.get('core_git_source') == CANDIDATE_CORE
-            and core_lock.get('source') == CANDIDATE_CORE
-            and core_lock.get('version') == '0.9.0')
+    if core_lock.get('source') != CANDIDATE_CORE or core_lock.get('version') != '0.9.0':
+        return False
+    recorded_lock = core_lock.get('lock_sha256')
+    if not isinstance(recorded_lock, str):
+        return False
+    return recorded_lock == hashlib.sha256(read(evidence / 'Cargo.lock', MAX_FILE)).hexdigest()
 
 
 def verify_inputs(items, mapping, document, target):

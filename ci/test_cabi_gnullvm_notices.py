@@ -63,9 +63,15 @@ class CabiRuntimeTests(unittest.TestCase):
         (evidence / 'source-provenance.json').write_text(
             __import__('json').dumps(record), encoding='utf-8')
 
-    def candidate_core_lock(self, evidence, source=MODULE.CANDIDATE_CORE, version='0.9.0'):
+    def candidate_core_lock(self, evidence, source=MODULE.CANDIDATE_CORE, version='0.9.0',
+                            lock_sha256=None):
+        import hashlib
+        lock_bytes = b'cargo lock fixture bytes\n'
+        recorded = lock_sha256 or hashlib.sha256(lock_bytes).hexdigest()
+        evidence.joinpath('Cargo.lock').write_bytes(lock_bytes)
         evidence.joinpath('core-provenance.json').write_text(
-            __import__('json').dumps({'source': source, 'version': version}, sort_keys=True),
+            __import__('json').dumps({'source': source, 'version': version,
+                                      'lock_sha256': recorded}, sort_keys=True),
             encoding='utf-8')
 
     def test_historical_binding_accepts_only_exact_legacy_source(self):
@@ -111,6 +117,10 @@ class CabiRuntimeTests(unittest.TestCase):
                 __import__('json').loads((evidence / 'source-provenance.json').read_text()),
                 evidence, declared))
             self.candidate_core_lock(evidence, version='0.8.1')
+            self.assertFalse(MODULE.source_binding(
+                __import__('json').loads((evidence / 'source-provenance.json').read_text()),
+                evidence, declared))
+            self.candidate_core_lock(evidence, lock_sha256='0' * 64)
             self.assertFalse(MODULE.source_binding(
                 __import__('json').loads((evidence / 'source-provenance.json').read_text()),
                 evidence, declared))

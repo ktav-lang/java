@@ -16,7 +16,56 @@ env:
   SOURCE_REF: ${{ inputs.source-ref || 'b252ccfaed66505952ad63a99663e8b6ff530d62' }}
 
 jobs:
+  lock-bootstrap:
+    name: bootstrap single candidate Cargo.lock
+    if: inputs.source-ref != '' && inputs.source-ref != 'b252ccfaed66505952ad63a99663e8b6ff530d62'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source-ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Generate and verify the single candidate lock
+        run: |
+          set -euo pipefail
+          grep -F 'rev = "c1d569f60b7f64fe94b5f022082a52c0bcac194e"' Cargo.toml \
+            || { echo 'workspace does not pin the reviewed core revision' >&2; exit 1; }
+          test "$(git rev-parse HEAD)" = "$SOURCE_REF"
+          cargo generate-lockfile
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import tomllib
+          core = [item for item in tomllib.loads(pathlib.Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
+          expected = {
+              'version': '0.9.0',
+              'source': 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e',
+          }
+          if len(core) != 1:
+              raise SystemExit('expected exactly one ktav core')
+          for field, value in expected.items():
+              if core[0].get(field) != value:
+                  raise SystemExit(f'ktav {field} mismatch: {core[0].get(field)!r}')
+          lock_sha256 = hashlib.sha256(pathlib.Path('Cargo.lock').read_bytes()).hexdigest()
+          pathlib.Path('core-provenance.json').write_text(json.dumps(
+              {'source': expected['source'], 'version': expected['version'], 'lock_sha256': lock_sha256},
+              sort_keys=True) + '\n', encoding='utf-8')
+          print('single candidate lock verified; lock ' + lock_sha256)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-cargo-lock
+          path: |
+            Cargo.lock
+            core-provenance.json
+          if-no-files-found: error
+          retention-days: 7
+
   cabi-gnullvm:
+    needs: lock-bootstrap
+    if: ${{ !cancelled() && (needs.lock-bootstrap.result == 'success' || needs.lock-bootstrap.result == 'skipped') }}
     name: Java GNU C ABI / ${{ matrix.target }}
     runs-on: windows-latest
     timeout-minutes: 45
@@ -141,9 +190,16 @@ jobs:
           import sys
           for pattern in ['test_embedded_notices.py', 'test_rust_compiler_notices.py', 'test_cabi_gnullvm_notices.py']:
               subprocess.run([sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'ci', '-p', pattern, '-v'], check=True)
+      - name: Fetch the single bootstrapped candidate lock (PR runs)
+        if: env.SOURCE_REF != 'b252ccfaed66505952ad63a99663e8b6ff530d62'
+        uses: actions/download-artifact@v4
+        with:
+          name: candidate-cargo-lock
+          path: ${{ runner.temp }}/candidate-lock
       - name: Prepare locked Java Cargo compiler and runtime grants
         shell: python
         run: |
+          import hashlib
           import json
           import os
           import shutil
@@ -151,16 +207,29 @@ jobs:
           import sys
           import tomllib
           from pathlib import Path
-          core = [item for item in tomllib.loads(Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
-          if len(core) != 1:
-              raise SystemExit('expected exactly one ktav core')
+          # The lock bytes must EXIST and be verified before the first
+          # read: historical binds the reviewed lock bytes in the bind
+          # step; the candidate GENERATES the lock from the pinned git
+          # core here. Both CPU matrix targets build against the SAME
+          # generated lock, whose sha256 is recorded in the evidence
+          # provenance (no invented hashes).
           if os.environ['SOURCE_REF'] == 'b252ccfaed66505952ad63a99663e8b6ff530d62':
+              if not Path('Cargo.lock').is_file():
+                  raise SystemExit('historical reviewed lock missing before verification')
+              core = [item for item in tomllib.loads(Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
+              if len(core) != 1:
+                  raise SystemExit('expected exactly one ktav core')
               if core[0]['version'] != '0.8.1' or core[0]['checksum'] != '7140dfe2fa6c320e74768cd6a637828c2d26f81746254f4fcd805f3993bd3fd5':
                   raise SystemExit('original registry core identity differs')
           else:
               if 'rev = "c1d569f60b7f64fe94b5f022082a52c0bcac194e"' not in Path('Cargo.toml').read_text():
                   raise SystemExit('workspace does not pin the reviewed core revision')
-              subprocess.run(['cargo', 'generate-lockfile'], check=True)
+              lock_dir = Path(os.environ['RUNNER_TEMP']) / 'candidate-lock'
+              provenance_record = json.loads((lock_dir / 'core-provenance.json').read_bytes())
+              lock = (lock_dir / 'Cargo.lock').read_bytes()
+              if provenance_record['lock_sha256'] != hashlib.sha256(lock).hexdigest():
+                  raise SystemExit('bootstrapped Cargo.lock differs from its recorded provenance')
+              Path('Cargo.lock').write_bytes(lock)
               core = [item for item in tomllib.loads(Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
               if len(core) != 1:
                   raise SystemExit('expected exactly one ktav core')
@@ -168,12 +237,19 @@ jobs:
               for field, value in expected.items():
                   if core[0].get(field) != value:
                       raise SystemExit(f'candidate core git provenance differs: {field}={core[0].get(field)!r}')
-              evidence = Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-evidence'
-              evidence.mkdir(parents=True, exist_ok=True)
-              (evidence / 'core-provenance.json').write_text(json.dumps({'source': expected['source'], 'version': expected['version']}, sort_keys=True) + '\n', encoding='utf-8')
-              print('candidate ktav 0.9.0 core resolved from the exact pinned git revision')
+              candidate_lock_sha256 = hashlib.sha256(Path('Cargo.lock').read_bytes()).hexdigest()
           evidence = Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-evidence'
           subprocess.run([sys.executable, 'scripts/prepare_cabi_notices.py', str(evidence)], check=True)
+          if os.environ['SOURCE_REF'] != 'b252ccfaed66505952ad63a99663e8b6ff530d62':
+              # prepare_cabi_notices copies the verified root Cargo.lock
+              # into the evidence; bind it and the provenance record here,
+              # after prepare, so nothing rewrites them.
+              if Path('Cargo.lock').read_bytes() != (evidence / 'Cargo.lock').read_bytes():
+                  raise SystemExit('prepared evidence lock differs from the verified candidate lock')
+              provenance_record = provenance_record or {'source': expected['source'], 'version': expected['version'], 'lock_sha256': candidate_lock_sha256}
+              if provenance_record['lock_sha256'] != candidate_lock_sha256:
+                  raise SystemExit('candidate provenance lock sha differs from the verified lock')
+              (evidence / 'core-provenance.json').write_text(json.dumps(provenance_record, sort_keys=True) + '\n', encoding='utf-8')
           for name in ['LICENSE-MIT', 'LICENSE-APACHE']:
               shutil.copyfile(name, evidence / name)
           profile = json.loads(Path('ci/rust-compiler-notices.json').read_bytes())
