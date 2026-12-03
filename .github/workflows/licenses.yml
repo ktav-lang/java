@@ -132,7 +132,9 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/gradle/foojay-toolchains/f4575ddf844fcfd4ad9e758d2040cfd50b59f173/LICENSE > "$RUNNER_TEMP/foojay-LICENSE"
           printf '%s  %s\n' c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4 "$RUNNER_TEMP/foojay-LICENSE" | sha256sum --check
       - name: Check all Gradle configurations and buildscript dependencies
-        run: ./gradlew --no-daemon --no-parallel -I ci/license-init.gradle checkLicense
+        run: >
+          ./gradlew --no-daemon --no-parallel -I ci/license-init.gradle
+          :lib:generatePomFileForMavenPublication checkLicense
       - name: Build JARs and verify license files
         shell: bash
         run: |

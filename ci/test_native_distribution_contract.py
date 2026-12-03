@@ -43,6 +43,40 @@ class NativeDistributionContractTests(unittest.TestCase):
     def test_missing_source_forwarding_is_rejected(self):
         self.reject(NATIVE, '      source-ref: ${{ inputs.source-ref }}\n', '      source-ref: fixed-unreviewed-source\n', 'GNU source is not forwarded')
 
+    def test_merge_commit_source_is_rejected(self):
+        self.reject('.github/workflows/native-distribution-check.yml',
+                    "source-ref: ${{ github.event.pull_request.head.sha }}",
+                    "source-ref: ${{ github.sha }}",
+                    'native CI source is not the exact PR head')
+
+    def test_literal_pinned_sha_caller_is_rejected(self):
+        self.reject('.github/workflows/native-distribution-check.yml',
+                    "source-ref: ${{ github.event.pull_request.head.sha }}",
+                    "source-ref: b252ccfaed66505952ad63a99663e8b6ff530d62",
+                    'native CI source is not the exact PR head')
+
+    def test_missing_head_binding_job_is_rejected(self):
+        self.reject('.github/workflows/native-distribution-check.yml',
+                    '  bind-source:
+',
+                    '  bind-source-unused:
+',
+                    'missing PR head binding job')
+
+    def test_head_binding_without_rev_parse_is_rejected(self):
+        self.reject('.github/workflows/native-distribution-check.yml',
+                    'git rev-parse HEAD',
+                    'git status --short',
+                    'missing PR head binding job')
+
+    def test_binding_job_not_gating_distribution_is_rejected(self):
+        self.reject('.github/workflows/native-distribution-check.yml',
+                    '    needs: bind-source
+',
+                    '    needs: []
+',
+                    'PR head binding job does not gate the distribution')
+
     def test_missing_consumer_success_gate_is_rejected(self):
         self.reject(GNU, '    needs: [cabi-gnullvm, java-consumers]\n', '    needs: [cabi-gnullvm]\n', 'missing complete GNU consumer gate')
 

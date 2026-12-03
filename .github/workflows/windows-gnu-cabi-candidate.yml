@@ -89,9 +89,20 @@ jobs:
                       raise SystemExit('existing Java build hook requires review')
                   shutil.copyfile(path, destination)
           hook = b'include!(concat!(env!("OUT_DIR"), "/native_notices.rs"));'
-          if hook in original:
-              raise SystemExit('unexpected original notice overlay')
-          source.write_bytes(original + bytes([10, 10]) + hook + bytes([10]))
+          if historical:
+              if hook in original:
+                  raise SystemExit('unexpected original notice overlay')
+              source.write_bytes(original + bytes([10, 10]) + hook + bytes([10]))
+          else:
+              # The 0.9.0 candidate source already carries its native
+              # notice resource hook: never re-apply the legacy overlay.
+              # Bind the EXACT source identity instead — the hook must
+              # occur exactly once and the whole file must hash to the
+              # reviewed candidate bytes recorded below.
+              if original.count(hook) != 1:
+                  raise SystemExit('candidate native notice resource hook is missing or duplicated')
+              if hashlib.sha256(original).hexdigest() != 'eb69a5d46243e2527fdbf32de4b7cd6fb3ab1638bfc6174e4d06f72115f3c6e3':
+                  raise SystemExit('candidate C ABI source identity differs')
           protected = ['Cargo.toml', 'crates', 'lib', 'tests', 'root-docs', 'pom.xml']
           changed = set(subprocess.check_output(['git', 'diff', '--name-only', '--', *protected], text=True).splitlines())
           changed.update(subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '--', *protected], text=True).splitlines())
@@ -503,7 +514,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -I scripts/stage_java_gnu_release.py "$RUNNER_TEMP/java-gnu-delivered" "$RUNNER_TEMP/java-gnu-release" '${{ matrix.target }}'
+          python -I scripts/stage_java_gnu_release.py "$RUNNER_TEMP/java-gnu-delivered" "$RUNNER_TEMP/java-gnu-release" '${{ matrix.target }}' --expected-source "$SOURCE_REF"
       - uses: actions/upload-artifact@v4
         with:
           name: native-distribution-${{ matrix.target }}

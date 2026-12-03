@@ -198,7 +198,8 @@ jobs:
       - name: Install the candidate package into an isolated maven repo
         run: >
           ./gradlew :lib:publishToMavenLocal
-          -Dmaven.repo.local="$RUNNER_TEMP/maven-local" --no-daemon --stacktrace
+          -Dmaven.repo.local="$RUNNER_TEMP/maven-local"
+          -Pktav.candidateInstall=true --no-daemon --stacktrace
       - name: Installed 0.9.0 artifact is exactly the built jar
         run: |
           set -euo pipefail

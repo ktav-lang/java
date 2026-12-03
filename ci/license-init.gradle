@@ -57,6 +57,15 @@ gradle.projectsEvaluated {
             }
         }
     }
+    // The plugin reports the build's OWN project component with an
+    // empty license list, because no POM exists during the report run.
+    // The gap is covered WITHOUT rewriting the scanner's input report:
+    //  1) an exact allowed-licenses rule scoped to
+    //     io.github.ktav-lang:lib at 0.9.0 with an empty module license
+    //     (nothing else matches it),
+    //  2) a verification that the real LICENSE-MIT / LICENSE-APACHE
+    //     files are present and the generated publication POM declares
+    //     exactly the MIT and Apache-2.0 licenses of this project.
     root.tasks.named("checkLicense") {
         dependsOn(guard)
         doLast {
@@ -65,6 +74,32 @@ gradle.projectsEvaluated {
             if (!names.contains("org.gradle.toolchains:foojay-resolver") || !names.contains("com.google.code.gson:gson")) {
                 throw new GradleException("Foojay resolver and its transitive Gson dependency must be in the license report")
             }
+            // Own component: exact moduleName form as in the guard above
+            // (fully qualified "group:name"), exact candidate version.
+            def own = data.dependencies.findAll {
+                it.moduleName == "io.github.ktav-lang:lib" && it.moduleVersion == "0.9.0"
+            }
+            if (own.size() != 1) throw new GradleException("Expected exactly one own component io.github.ktav-lang:lib:0.9.0 in the license report, found " + own.size())
+            if (own[0].moduleLicense != null && own[0].moduleLicense != "") {
+                throw new GradleException("The empty-metadata rule must stay scoped to the own 0.9.0 component; it must not mask a real license of any other module: " + own[0].moduleLicense)
+            }
+            // Real own LICENSE files at the repository root.
+            def mit = root.file("LICENSE-MIT")
+            def apache = root.file("LICENSE-APACHE")
+            if (!mit.isFile() || !apache.isFile()) throw new GradleException("Own LICENSE-MIT / LICENSE-APACHE files are missing")
+            if (!mit.text.contains("Permission is hereby granted, free of charge")) throw new GradleException("LICENSE-MIT does not contain the MIT permission grant")
+            if (!apache.text.contains("Apache License") || !apache.text.contains("Version 2.0, January 2004")) throw new GradleException("LICENSE-APACHE is not the Apache License 2.0 text")
+            // The generated publication POM must declare exactly these
+            // two licenses for the own component.
+            def pom = root.file("lib/build/publications/maven/pom-default.xml")
+            if (!pom.isFile()) throw new GradleException("Generated publication POM is missing; generate it before checkLicense")
+            def licenses = []
+            new groovy.util.XmlSlurper().parse(pom).depthFirst().findAll { it.name() == "license" }.each { license ->
+                licenses << license.children().find { it.name() == "name" }?.text()
+            }
+            licenses = licenses.findAll { it != null && it != "" }
+            def expected = ["MIT License", "Apache License 2.0"] as Set
+            if (licenses as Set != expected) throw new GradleException("Publication POM licenses differ from the real own licenses: " + licenses)
         }
     }
 }

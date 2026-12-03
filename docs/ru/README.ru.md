@@ -30,7 +30,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.ktav-lang:ktav:0.8.1")
+    implementation("io.github.ktav-lang:ktav:0.9.0")
 }
 ```
 
@@ -39,7 +39,7 @@ dependencies {
 Для использования только чистого backend в Gradle отключите транзитивные зависимости и вызывайте `PureKtav`:
 
 ```kotlin
-implementation("io.github.ktav-lang:ktav:0.8.1") { isTransitive = false }
+implementation("io.github.ktav-lang:ktav:0.9.0") { isTransitive = false }
 ```
 
 Для runtime чистого backend требуется только JDK 17+. Его парсер, writer, formatter и контейнер `ErrorEnvelope` не используют Jackson, JNA, JUnit, native-код, WASM, подпроцессы, сеть или fallback. Для чистого backend в Maven исключите `net.java.dev.jna:jna` и `com.fasterxml.jackson.core:jackson-core`. Инструменты сборки, тестирования и документации отделены от runtime.
@@ -176,7 +176,7 @@ System.out.print(Ktav.format("## the server\nserver: {host: a, port: 80}\n"));
 пустые строки входят в модель `Value` не больше, чем комментарии,
 поэтому канонический writer их отбрасывает, а `format` — нет.
 
-> **Ещё не выпущено (подготовка 0.9):** Эти API редактирования и обновлённая диагностика не входят в опубликованные пакеты 0.8.1. Native-backend требует закреплённое ядро 0.9 (C ABI 2 для C-FFI); pure-backend остаётся самостоятельным.
+> **Ещё не выпущено (подготовка 0.9):** Эти API редактирования и обновлённая диагностика входят в кандидат 0.9.0 и пока не опубликованы ни в одном выпущенном пакете. Native-backend требует закреплённое ядро кандидата 0.9.0 (C ABI 2 для C-FFI); pure-backend остаётся самостоятельным.
 
 ### Правка исходного текста
 
@@ -235,7 +235,7 @@ Object либо индекс Array с нуля в зависимости от р
 
 ### Практические примеры правки исходника
 
-Примеры относятся к ещё не выпущенному API 0.9, а не к опубликованному пакету 0.8.1. Они заменяют только существующие значения: не переименовывают ключи, не создают отсутствующие пути и не удаляют записи. Фрагменты независимы; Rust `?` предполагает внешнюю функцию с результатом `Result`. В Go panic используется только для фиксированных корректных данных примера; приложение должно обработать возвращённую ошибку.
+Примеры относятся к API кандидата 0.9.0, который пока не входит в опубликованные пакеты. Они заменяют только существующие значения: не переименовывают ключи, не создают отсутствующие пути и не удаляют записи. Фрагменты независимы; Rust `?` предполагает внешнюю функцию с результатом `Result`. В Go panic используется только для фиксированных корректных данных примера; приложение должно обработать возвращённую ошибку.
 
 Примеры привязок используют самостоятельный pure-бэкенд без native-бинарника. Нативные точки входа принимают те же пути и значения: `ktav.EditValue` (Go), `Ktav.editValue` (Java), `KtavApi.EditValue(..., KtavBackend.Native)` (C#), `Ktav::editValue` (PHP), native/FFI-экспорты пакета (JS), `ktav.edit_value` (Python). C ABI требует версию 2; PyO3/N-API/WASM — совместимое ядро подготовки 0.9. FFI-вызовы Bun/Deno возвращают promise и требуют `await`; показанные pure/Node/WASM-варианты синхронны.
 
@@ -495,7 +495,7 @@ macOS, `$XDG_CACHE_HOME` или `~/.cache` на Linux.
 Для использования только чистого бэкенда в Gradle отключите транзитивные зависимости:
 
 ```kotlin
-implementation("io.github.ktav-lang:ktav:0.8.1") { isTransitive = false }
+implementation("io.github.ktav-lang:ktav:0.9.0") { isTransitive = false }
 ```
 
 В Maven исключите `net.java.dev.jna:jna` и `com.fasterxml.jackson.core:jackson-core`; альтернативно используйте JAR библиотеки напрямую. Для выполнения только чистого бэкенда нужен JDK 17, сторонние runtime-библиотеки не нужны. Успешные и ошибочные пути чистого бэкенда не используют JNA, Jackson, JUnit, нативный код, WASM, процессы, сеть или fallback. Нативному бэкенду нужны его зависимости; для него сохраняйте обычное разрешение зависимостей.
@@ -536,7 +536,7 @@ implementation("io.github.ktav-lang:ktav:0.8.1") { isTransitive = false }
   Rust). Поддержка Alpine (musl) — запланирована.
 
 
-Подготовленная Windows native distribution 0.8.1 использует GNU/LLVM targets
+Подготовленная Windows native distribution кандидата 0.9.0 использует GNU/LLVM targets
 `x86_64-pc-windows-gnullvm` и `aarch64-pc-windows-gnullvm`.
 Прежние имена assets `windows-amd64` и `windows-arm64` сохраняются как
 идентификаторы совместимости, а не как указание на компилятор MSVC.
