@@ -106,8 +106,14 @@ jobs:
           protected = ['Cargo.toml', 'crates', 'lib', 'tests', 'root-docs', 'pom.xml']
           changed = set(subprocess.check_output(['git', 'diff', '--name-only', '--', *protected], text=True).splitlines())
           changed.update(subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '--', *protected], text=True).splitlines())
-          if changed != set(overlay):
-              raise SystemExit('Java candidate changed protected source beyond notice metadata')
+          # Historical proof: the legacy overlay MUST touch exactly the
+          # overlay files. Candidate: the hook is already committed, so
+          # NOTHING inside the protected trees may change.
+          expected_changed = set(overlay) if historical else set()
+          if changed != expected_changed:
+              raise SystemExit(
+                  'Java candidate changed protected source beyond notice metadata; '
+                  'expected=' + sorted(expected_changed).__repr__() + ' actual=' + sorted(changed).__repr__())
           if historical:
               lock = Path('ci/java-windows-gnu.lock').read_bytes()
               if hashlib.sha256(lock).hexdigest() != 'a7066ecc92727ae12c3905cbf1a2b73266da609773356f725e931682381b7a8b':

@@ -234,7 +234,8 @@ jobs:
         run: >
           ./gradlew -p ci/host-consumer verifyResolved run
           -Dmaven.repo.local="$RUNNER_TEMP/maven-local"
-          -PinstalledRepo="$RUNNER_TEMP/maven-local" --no-daemon --stacktrace
+          -PinstalledJarChecksum="$(sha256sum < "$RUNNER_TEMP/maven-local/io/github/ktav-lang/ktav/0.9.0/ktav-0.9.0.jar" | cut -d' ' -f1)"
+          --no-daemon --stacktrace
 
   lint-rust:
     name: rust clippy + fmt

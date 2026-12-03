@@ -1,3 +1,6 @@
+import java.nio.file.Files
+import java.security.MessageDigest
+
 // Host consumer for the installed candidate: resolves the REAL
 // io.github.ktav-lang:ktav package from the ISOLATED install repo that
 // the CI job published with publishToMavenLocal (never the repo's own
@@ -22,27 +25,21 @@ application {
 }
 
 // Prove the resolved ktav artifact IS the freshly installed 0.9.0
-// candidate jar from the isolated repo: exact version and file located
-// inside the repo directory passed via -PinstalledRepo.
+// candidate jar: exact version, and byte identity (SHA-256) with the
+// jar the install step published, passed independently via
+// -PinstalledJarChecksum. No assumption about any repo/cache path.
 tasks.register("verifyResolved") {
     doLast {
-        val installedRepo = providers.gradleProperty("installedRepo").orNull
-            ?: throw GradleException("pass -PinstalledRepo=<isolated maven repo dir>")
-        val repoRoot = java.nio.file.Path.of(installedRepo).toAbsolutePath().normalize()
-        configurations.named("runtimeClasspath").get()
-            .resolvedConfiguration.resolvedArtifacts.forEach { artifact ->
+        val expectedChecksum = providers.gradleProperty("installedJarChecksum").orNull
+            ?: throw GradleException("pass -PinstalledJarChecksum=<sha256 of the installed ktav-0.9.0.jar>")
+        val candidate = configurations.named("runtimeClasspath").get()
+            .resolvedConfiguration.resolvedArtifacts.single { artifact ->
                 val id = artifact.moduleVersion.id
-                println("resolved: " + id + " -> " + artifact.file)
-                if (id.group == "io.github.ktav-lang" && id.name == "ktav") {
-                    if (id.version != "0.9.0") {
-                        throw GradleException("installed ktav version is not 0.9.0: " + id.version)
-                    }
-                    val file = artifact.file.toPath().toAbsolutePath().normalize()
-                    if (!file.startsWith(repoRoot)) {
-                        throw GradleException(
-                            "resolved ktav artifact is outside the isolated install repo: " + file)
-                    }
-                }
+                id.group == "io.github.ktav-lang" && id.name == "ktav"
             }
+        require(candidate.moduleVersion.id.version == "0.9.0")
+        val bytes = Files.readAllBytes(candidate.file.toPath())
+        val checksum = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        require(checksum == expectedChecksum) { "Resolved JAR differs from the installed candidate" }
     }
 }

@@ -57,10 +57,8 @@ class NativeDistributionContractTests(unittest.TestCase):
 
     def test_missing_head_binding_job_is_rejected(self):
         self.reject('.github/workflows/native-distribution-check.yml',
-                    '  bind-source:
-',
-                    '  bind-source-unused:
-',
+                    '  bind-source: ' + chr(10),
+                    '  bind-source-unused: ' + chr(10),
                     'missing PR head binding job')
 
     def test_head_binding_without_rev_parse_is_rejected(self):
@@ -71,10 +69,8 @@ class NativeDistributionContractTests(unittest.TestCase):
 
     def test_binding_job_not_gating_distribution_is_rejected(self):
         self.reject('.github/workflows/native-distribution-check.yml',
-                    '    needs: bind-source
-',
-                    '    needs: []
-',
+                    '    needs: bind-source' + chr(10),
+                    '    needs: []' + chr(10),
                     'PR head binding job does not gate the distribution')
 
     def test_missing_consumer_success_gate_is_rejected(self):
