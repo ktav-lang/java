@@ -126,7 +126,7 @@ jobs:
       - name: Verify settings plugin and reviewed source license
         run: |
           set -euo pipefail
-          printf '%s  %s\n' 2df4888531d1a0b8de77d556582d2e6933d160356b84b992b02e75ab8d718480 settings.gradle.kts | sha256sum --check
+          printf '%s  %s\n' 4a2014dc8c905824163ebc3fd396d24b9fbdf33bf30d050e79f8643a3432ae20 settings.gradle.kts | sha256sum --check
           curl -fsSL https://plugins.gradle.org/m2/org/gradle/toolchains/foojay-resolver-convention/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin/0.9.0/org.gradle.toolchains.foojay-resolver-convention.gradle.plugin-0.9.0.pom > "$RUNNER_TEMP/foojay-marker.pom"
           printf '%s  %s\n' db7cf11bee6884efb28904139f62c00f8b45853e60c0f41715cf69576b6bfdf0 "$RUNNER_TEMP/foojay-marker.pom" | sha256sum --check
           curl -fsSL https://raw.githubusercontent.com/gradle/foojay-toolchains/f4575ddf844fcfd4ad9e758d2040cfd50b59f173/LICENSE > "$RUNNER_TEMP/foojay-LICENSE"

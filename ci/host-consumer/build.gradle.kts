@@ -24,6 +24,21 @@ application {
     mainClass.set("consumer.Smoke")
 }
 
+// Strict binding to the explicitly staged native artifact of the same
+// PR: every JavaExec (run) gets KTAV_LIB_PATH pointed at that exact
+// file, so the candidate NEVER falls back to downloading a release
+// native that does not exist yet. No property, no run.
+val stagedNative = providers.gradleProperty("ktavNativeLib").orNull
+    ?: throw GradleException("pass -PktavNativeLib=<staged libktav_cabi artifact of this PR>")
+val stagedNativeFile = file(stagedNative)
+if (!stagedNativeFile.isFile) {
+    throw GradleException("staged native artifact is missing: " + stagedNativeFile)
+}
+
+tasks.withType<JavaExec>().configureEach {
+    environment("KTAV_LIB_PATH", stagedNativeFile.absolutePath)
+}
+
 // Prove the resolved ktav artifact IS the freshly installed 0.9.0
 // candidate jar: exact version, and byte identity (SHA-256) with the
 // jar the install step published, passed independently via

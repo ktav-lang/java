@@ -351,9 +351,20 @@ jobs:
           if not imports or not all(os_import(name) for name in imports):
               raise SystemExit('C ABI candidate imports a non-OS runtime DLL: ' + repr(imports))
           exports = re.findall(rb'^\s*Name: (ktav_[^\r\n]+)\s*$', pe, re.M)
-          expected_exports = {b'ktav_loads', b'ktav_loads_strict', b'ktav_dumps', b'ktav_dumps_force_strings', b'ktav_emit_canonical', b'ktav_format', b'ktav_canonical_from_source', b'ktav_free', b'ktav_version', b'ktav_abi_version'}
-          if len(exports) != 10 or set(exports) != expected_exports:
-              raise SystemExit('original callable C ABI export set differs')
+          # Exact equality per branch: the historical 0.8.1 proof keeps
+          # the ten ABI-1 exports; the 0.9.0 candidate MUST export all
+          # eighteen ABI-2 symbols (the original ten plus the eight
+          # source-edit symbols). Negative control: a candidate DLL with
+          # exactly the legacy ABI-1 set is rejected too.
+          expected_exports_abi1 = {b'ktav_loads', b'ktav_loads_strict', b'ktav_dumps', b'ktav_dumps_force_strings', b'ktav_emit_canonical', b'ktav_format', b'ktav_canonical_from_source', b'ktav_free', b'ktav_version', b'ktav_abi_version'}
+          expected_exports_abi2 = expected_exports_abi1 | {b'ktav_edit_value', b'ktav_edit_value_segments', b'ktav_insert_value', b'ktav_insert_value_segments', b'ktav_remove_value', b'ktav_remove_value_segments', b'ktav_rename_key', b'ktav_rename_key_segments'}
+          actual_exports = set(exports)
+          if os.environ['SOURCE_REF'] == 'b252ccfaed66505952ad63a99663e8b6ff530d62':
+              if len(exports) != 10 or actual_exports != expected_exports_abi1:
+                  raise SystemExit('original callable C ABI export set differs; expected=' + sorted(expected_exports_abi1).__repr__() + ' actual=' + sorted(actual_exports).__repr__())
+          else:
+              if len(exports) != 18 or actual_exports != expected_exports_abi2:
+                  raise SystemExit('candidate callable C ABI export set differs from ABI 2; expected=' + sorted(expected_exports_abi2).__repr__() + ' actual=' + sorted(actual_exports).__repr__())
           if len(re.findall(rb'^\s*Name: KTAV_THIRD_PARTY_NOTICES\s*$', pe, re.M)) != 1:
               raise SystemExit('C ABI notice static export missing')
           link_map = evidence / 'native-link.map'

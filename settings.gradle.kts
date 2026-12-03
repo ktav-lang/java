@@ -6,12 +6,12 @@ pluginManagement {
         // through the plugin classpath, and plugins.gradle.org does not
         // host com.google.code.gson:gson. Serve exactly this artifact
         // from official Maven Central; versions are never changed here.
-        exclusiveContent {
-            filter {
+        // A plain content-filtered repository (NOT exclusiveContent):
+        // the license init script must stay able to add buildscript
+        // repositories for the plugin inventory.
+        mavenCentral {
+            content {
                 includeModule("com.google.code.gson", "gson")
-            }
-            forRepository {
-                mavenCentral()
             }
         }
     }
