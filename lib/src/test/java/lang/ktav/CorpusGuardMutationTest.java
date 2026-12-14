@@ -23,7 +23,7 @@ final class CorpusGuardMutationTest {
     private static final String KNOWN_GOOD = buildKnownGood();
 
     /**
-     * 0.9 baseline: invalid grew 90 → 162 (30 EOF + 42 malformed-UTF-8
+     * 0.9 baseline: invalid grew 90 → 165 (30 EOF + 3 escape + 42 malformed-UTF-8
      * diagnostics09) and raw_bytes grew 9 → 51 (9 legacy + 42 new). The
      * synthetic manifest must mirror the real 0.9 corpus shape, or the
      * "known-good" control would itself be a mutation.
@@ -34,8 +34,8 @@ final class CorpusGuardMutationTest {
                   "$comment": "known-good manifest shape (spec § 8.5 / § 6.15, 0.9)",
                   "schema_version": 1,
                   "categories": {
-                    "valid": {"count": 228},
-                    "invalid": {"count": 162},
+                    "valid": {"count": 240},
+                    "invalid": {"count": 165},
                     "unrepresentable": {"count": 5},
                     "parseable-unrepresentable": {"count": 4},
                     "strict-lossy": {"count": 13}
@@ -93,22 +93,22 @@ final class CorpusGuardMutationTest {
     @Test
     void missingCategoryIsNamedByClosedSetMessage() throws IOException {
         assertReadFailsNaming(KNOWN_GOOD.replace(
-                "    \"invalid\": {\"count\": 162},\n", ""),
+                "    \"invalid\": {\"count\": 165},\n", ""),
                 "do not match the closed set", "expected exactly");
     }
 
     @Test
     void wrongCountIsNamedByClosedSetMessage() throws IOException {
         assertReadFailsNaming(KNOWN_GOOD.replace(
-                "\"valid\": {\"count\": 228}", "\"valid\": {\"count\": 227}"),
+                "\"valid\": {\"count\": 240}", "\"valid\": {\"count\": 227}"),
                 "do not match the closed set", "expected exactly");
     }
 
     @Test
     void extraCategoryIsNamedByClosedSetMessage() throws IOException {
         assertReadFailsNaming(KNOWN_GOOD.replace(
-                "    \"valid\": {\"count\": 228},",
-                "    \"valid\": {\"count\": 228},\n"
+                "    \"valid\": {\"count\": 240},",
+                "    \"valid\": {\"count\": 240},\n"
                         + "    \"sneaky\": {\"count\": 3},"),
                 "do not match the closed set", "expected exactly");
     }

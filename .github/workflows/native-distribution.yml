@@ -156,7 +156,7 @@ jobs:
           # core package version in the lockfile that the --locked builds
           # below actually use — identity of the built source without any
           # invented registry checksum.
-          grep -F 'rev = "c1d569f60b7f64fe94b5f022082a52c0bcac194e"' Cargo.toml \
+          grep -F 'rev = "125daa50887cd38426ab504c6886588b5a9a1bc5"' Cargo.toml \
             || { echo 'workspace does not pin the reviewed core revision' >&2; exit 1; }
           cargo generate-lockfile
           python3 - <<'PY'
@@ -168,7 +168,7 @@ jobs:
               raise SystemExit('expected exactly one ktav core')
           expected = {
               'version': '0.9.0',
-              'source': 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e',
+              'source': 'git+https://github.com/ktav-lang/rust?rev=125daa50887cd38426ab504c6886588b5a9a1bc5#125daa50887cd38426ab504c6886588b5a9a1bc5',
           }
           for field, value in expected.items():
               if core[0].get(field) != value:

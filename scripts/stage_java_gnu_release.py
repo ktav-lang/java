@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 SOURCE = 'b252ccfaed66505952ad63a99663e8b6ff530d62'
-CANDIDATE_CORE = 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e'
+CANDIDATE_CORE = 'git+https://github.com/ktav-lang/rust?rev=125daa50887cd38426ab504c6886588b5a9a1bc5#125daa50887cd38426ab504c6886588b5a9a1bc5'
 TARGETS = {'x86_64-pc-windows-gnullvm': 'ktav_cabi-windows-amd64.dll', 'aarch64-pc-windows-gnullvm': 'ktav_cabi-windows-arm64.dll'}
 
 
@@ -32,7 +32,7 @@ def candidate_core_identity(evidence, expected_source_sha):
     import tomllib
     lock = tomllib.loads((evidence / 'Cargo.lock').read_text())
     cores = [item for item in lock.get('package', []) if item['name'] == 'ktav']
-    if len(cores) != 1 or cores[0].get('version') != '0.9.0' or cores[0].get('source') != 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e':
+    if len(cores) != 1 or cores[0].get('version') != '0.9.0' or cores[0].get('source') != 'git+https://github.com/ktav-lang/rust?rev=125daa50887cd38426ab504c6886588b5a9a1bc5#125daa50887cd38426ab504c6886588b5a9a1bc5':
         raise ValueError('candidate Cargo.lock core identity differs')
 
 

@@ -640,4 +640,26 @@ final class EditValueTest {
 
     private EditValueTest() {
     }
+
+    private static void sharedLayout(Backend backend) throws java.io.IOException {
+        var file = TestPaths.SPEC.resolveSibling("regressions").resolve("layout_wire.json");
+        var data = (Value.Obj) lang.ktav.internal.WireJson.decode(java.nio.file.Files.readAllBytes(file));
+        var rows = ((Value.Arr) data.entries().get("layout")).items();
+        assertEquals(14, rows.size());
+        for (Value row : rows) {
+            var cells = ((Value.Arr) row).items();
+            check(backend, ((Value.Str) cells.get(0)).value(), List.of("cfg", "k"), cells.get(1),
+                    ((Value.Str) cells.get(2)).value(), row.toString());
+        }
+    }
+
+    @Test void sharedLayoutPure() throws java.io.IOException {
+        sharedLayout(Backend.pureBackend());
+    }
+
+    @Test void sharedLayoutNative() throws java.io.IOException {
+        Backend backend = Backend.nativeBackend();
+        CorpusHarness.requireCabiFor(backend);
+        sharedLayout(backend);
+    }
 }

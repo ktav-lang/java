@@ -138,7 +138,7 @@ jobs:
           with open('Cargo.lock', 'rb') as source:
               packages = tomllib.load(source)['package']
           core = [package for package in packages if package['name'] == 'ktav']
-          expected_source = 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e'
+          expected_source = 'git+https://github.com/ktav-lang/rust?rev=125daa50887cd38426ab504c6886588b5a9a1bc5#125daa50887cd38426ab504c6886588b5a9a1bc5'
           if len(core) != 1 or core[0].get('source') != expected_source:
               raise SystemExit(f'expected exactly one ktav from pinned git revision; found {core!r}')
           if core[0].get('version') != '0.9.0':
@@ -547,7 +547,7 @@ jobs:
           with open('Cargo.lock', 'rb') as source:
               packages = tomllib.load(source)['package']
           core = [package for package in packages if package['name'] == 'ktav']
-          expected_source = 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e'
+          expected_source = 'git+https://github.com/ktav-lang/rust?rev=125daa50887cd38426ab504c6886588b5a9a1bc5#125daa50887cd38426ab504c6886588b5a9a1bc5'
           if len(core) != 1 or core[0].get('source') != expected_source:
               raise SystemExit(f'expected exactly one ktav from pinned git revision; found {core!r}')
           if core[0].get('version') != '0.9.0':

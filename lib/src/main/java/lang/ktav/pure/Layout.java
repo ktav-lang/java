@@ -22,7 +22,7 @@ final class Layout {
 
     static String adjust(byte[] source, String candidate, EditTree.Node root,
             List<String> path, Value replacement, int from, int to,
-            int inserted) {
+            int inserted, boolean rawPair) {
         long[] owner = inlineOwner(source, root, path, from);
         if (owner == null) {
             return candidate;
@@ -48,7 +48,7 @@ final class Layout {
         // growth check from the CANDIDATE line — comparing the candidate
         // against itself would never fire.
         int limit = Math.max(codePoints(physicalLineText(source, from)), 100);
-        boolean force = requiresBlock(replacement, 0);
+        boolean force = requiresBlock(replacement, 0, rawPair);
         if (!force && codePoints(physicalLineText(cb, from)) <= limit) {
             return candidate;
         }
@@ -168,7 +168,7 @@ final class Layout {
 
     // ── Block criteria ──────────────────────────────────────────────────
 
-    private static boolean requiresBlock(Value value, int depth) {
+    private static boolean requiresBlock(Value value, int depth, boolean rawPair) {
         if (depth > PureParser.MAX_DEPTH) {
             throw EditError.unsupported(
                     "replacement nesting exceeds inline depth limit ("
@@ -179,7 +179,7 @@ final class Layout {
             if (sv.indexOf('\n') >= 0 || sv.indexOf('\r') >= 0) {
                 return true;
             }
-            String encoded = EditSplice.encodeInline(sv, false);
+            String encoded = EditSplice.encodeInline(sv, !rawPair && EditSplice.needsRawMarker(sv));
             int escapes = 0;
             for (int i = 0; i < encoded.length(); i++) {
                 if (encoded.charAt(i) == '\\') {
@@ -194,7 +194,7 @@ final class Layout {
         }
         if (value instanceof Value.Obj o) {
             for (Value child : o.entries().values()) {
-                if (requiresBlock(child, depth + 1)) {
+                if (requiresBlock(child, depth + 1, false)) {
                     return true;
                 }
             }
@@ -202,7 +202,7 @@ final class Layout {
         }
         if (value instanceof Value.Arr a) {
             for (Value child : a.items()) {
-                if (requiresBlock(child, depth + 1)) {
+                if (requiresBlock(child, depth + 1, false)) {
                     return true;
                 }
             }
@@ -245,6 +245,9 @@ final class Layout {
             Keys.ColonResult cr = null;
             boolean raw = false;
             if (object) {
+                if (pe - ps >= 2 && cb[ps] == '#' && cb[ps + 1] == '#') {
+                    return null;
+                }
                 cr = Keys.scanColon(cb, ps, pe);
                 if (cr.kind != Keys.Colon.FOUND) {
                     throw EditError.unsupported("inline pair has no separator");

@@ -51,8 +51,8 @@ final class CorpusHarness {
      */
     private static final Map<String, Integer> EXPECTED_CATEGORIES =
             new LinkedHashMap<>(Map.of(
-                    "valid", 228,
-                    "invalid", 162,
+                    "valid", 240,
+                    "invalid", 165,
                     "unrepresentable", 5,
                     "parseable-unrepresentable", 4,
                     "strict-lossy", 13));

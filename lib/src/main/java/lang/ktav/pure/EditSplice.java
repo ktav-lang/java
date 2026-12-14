@@ -176,7 +176,7 @@ final class EditSplice {
             String adjusted;
             try {
                 adjusted = Layout.adjust(b, result, tree.root, parentPath, replacement,
-                        layoutFrom, layoutTo, layoutInserted);
+                        layoutFrom, layoutTo, layoutInserted, false);
             } catch (EditError layoutFailure) {
                 return result;
             }
@@ -440,7 +440,7 @@ final class EditSplice {
                 + plan.body + Bytes.text(b, b1, b.length);
 
         result = Layout.adjust(b, result, tree.root, segments, replacement,
-                from, b1, insertedBytes(plan));
+                from, b1, insertedBytes(plan), existingRaw);
 
         // Obligatory semantic verification: reparse and check that
         // exactly the target was replaced.
