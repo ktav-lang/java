@@ -135,7 +135,11 @@ final class Escapes {
         } else {
             seq = String.format("\\<0x%02X>", next & 0xFF);
         }
-        throw badEscape(line, lineText, spanStart, spanEnd, seq);
+        int stop = i + 2;
+        while (stop < end && (b[stop] & 0xc0) == 0x80) {
+            stop++;
+        }
+        throw badEscape(line, lineText, i, stop, seq);
     }
 
     private static int simpleEscape(byte c) {
