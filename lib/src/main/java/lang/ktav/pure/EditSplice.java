@@ -155,7 +155,8 @@ final class EditSplice {
             if (at == bomStart && bomStart > 0) {
                 addition = eol + blockPair;
             } else if (at == 0) {
-                addition = blockPair;
+                addition = key.startsWith("﻿") && blockPair.startsWith(key + ":")
+                        ? "\"" + key + "\"" + blockPair.substring(key.length()) : blockPair;
             } else if (hasFinalEol) {
                 addition = blockPair + eol;
             } else {
@@ -176,7 +177,7 @@ final class EditSplice {
             String adjusted;
             try {
                 adjusted = Layout.adjust(b, result, tree.root, parentPath, replacement,
-                        layoutFrom, layoutTo, layoutInserted);
+                        layoutFrom, layoutTo, layoutInserted, false);
             } catch (EditError layoutFailure) {
                 return result;
             }
@@ -304,7 +305,7 @@ final class EditSplice {
         if (target == null) {
             throw EditError.notFound();
         }
-        if (target.equals(replacement)) {
+        if (ordered(target, replacement)) {
             return Bytes.text(b, 0, b.length);
         }
 
@@ -347,7 +348,7 @@ final class EditSplice {
                 if (inlineItem) {
                     existingRaw = false;
                 } else {
-                    existingRaw = b[a + 1] == ':';
+                    existingRaw = a + 1 < b.length && b[a] == ':' && b[a + 1] == ':';
                     if (existingRaw) {
                         if (a + 2 > b0) {
                             throw EditError.unsupported(
@@ -409,15 +410,16 @@ final class EditSplice {
                 plan = new Plan(a + 1, wsRaw, "",
                         inlineBody(replacement, false));
             } else {
-                plan = new Plan(b0, "", "",
-                        inlineBody(replacement, !existingRaw));
+                String body = inlineBody(replacement, !existingRaw);
+                String gap = !existingRaw && b0 == a + 1 && body.startsWith(":") ? " " : "";
+                plan = new Plan(b0, gap, "", body);
             }
         } else if (slotKind == EditTree.Slot.BLOCK) {
             plan = blockReplacement(replacement, pc, a, b0, wsPairBlock);
         } else {
             Planned planned = planValue(replacement, pc);
             if (existingRaw == planned.desiredRaw) {
-                String prefix = (b0 == b1 && wsPlain.isEmpty() && wsRaw.isEmpty())
+                String prefix = (b0 == b1 && !planned.body.isEmpty() && (existingRaw ? wsRaw : wsPlain).isEmpty())
                         ? " " : "";
                 plan = new Plan(b0, prefix, "", planned.body);
             } else if (existingRaw && slotKind == EditTree.Slot.PAIR) {
@@ -440,7 +442,7 @@ final class EditSplice {
                 + plan.body + Bytes.text(b, b1, b.length);
 
         result = Layout.adjust(b, result, tree.root, segments, replacement,
-                from, b1, insertedBytes(plan));
+                from, b1, insertedBytes(plan), existingRaw);
 
         // Obligatory semantic verification: reparse and check that
         // exactly the target was replaced.
@@ -455,7 +457,7 @@ final class EditSplice {
         boolean targetMatches;
         try {
             Value actual = lookupValue(newDoc, segments);
-            targetMatches = actual != null && actual.equals(replacement);
+            targetMatches = actual != null && ordered(actual, replacement);
         } catch (EditError e) {
             targetMatches = false;
         }
@@ -919,33 +921,8 @@ final class EditSplice {
                 return new Planned(pc.blockCompound
                         ? "[" + pc.eol + pc.indent + "]" : "[]", false);
             }
-            String rendered;
-            try {
-                rendered = PureWriter.dumps(replacement);
-            } catch (KtavException e) {
-                throw EditError.unsupported(
-                        "replacement is not representable: " + e.getMessage());
-            }
-            if (rendered.endsWith("\n")) {
-                rendered = rendered.substring(0, rendered.length() - 1);
-            }
-            // Block compound body: the pretty root OBJECT render omits the
-            // container braces, so they are re-introduced with the body one
-            // level under the target pair line; the root ARRAY render
-            // already carries its own "[" / "]" and is only re-indented.
-            // Verbatim data lines are never re-indented (Rust 1f7c717
-            // parity).
-            if (replacement instanceof Value.Obj) {
-                return new Planned(
-                        "{" + pc.eol
-                                + reindentInsert(rendered, pc.indent + "    ",
-                                        pc.eol, true)
-                                + pc.eol + pc.indent + "}",
-                        false);
-            }
-            return new Planned(
-                    reindentInsert(rendered, pc.indent, pc.eol, true),
-                    false);
+            String pair = standalonePair("value", replacement, pc.indent, pc.eol);
+            return new Planned(pair.substring("value: ".length()), false);
         }
         return new Planned(scalarBody(replacement), false);
     }
@@ -999,7 +976,7 @@ final class EditSplice {
         return out.toString();
     }
 
-    private static String trim(String s) {
+    static String trim(String s) {
         int b = 0;
         int e = s.length();
         while (b < e && isWsCp(s.codePointAt(b))) {
@@ -1051,19 +1028,36 @@ final class EditSplice {
 
     // ── Line helpers ────────────────────────────────────────────────────
 
+    static boolean ordered(Value a, Value b) {
+        if (a instanceof Value.Obj x && b instanceof Value.Obj y) {
+            if (!List.copyOf(x.entries().keySet()).equals(List.copyOf(y.entries().keySet()))) return false;
+            for (var entry : x.entries().entrySet()) {
+                if (!ordered(entry.getValue(), y.entries().get(entry.getKey()))) return false;
+            }
+            return true;
+        }
+        if (a instanceof Value.Arr x && b instanceof Value.Arr y) {
+            if (x.items().size() != y.items().size()) return false;
+            for (int i = 0; i < x.items().size(); i++) {
+                if (!ordered(x.items().get(i), y.items().get(i))) return false;
+            }
+            return true;
+        }
+        return a.equals(b);
+    }
+
     private static String lineIndent(byte[] b, int pos) {
         int start = pos;
         while (start > 0 && b[start - 1] != '\n' && b[start - 1] != '\r') {
             start--;
         }
-        int end = start;
-        while (end < b.length && (b[end] == ' ' || b[end] == '\t')) {
-            end++;
-        }
+        if (start == 0 && b.length >= 3 && b[0] == (byte) 0xef
+                && b[1] == (byte) 0xbb && b[2] == (byte) 0xbf) start = 3;
+        int end = Bytes.skipWs(b, start, b.length);
         return Bytes.text(b, start, end);
     }
 
-    private static String detectEol(byte[] b, int pos) {
+    static String detectEol(byte[] b, int pos) {
         int i = pos;
         while (i < b.length) {
             if (b[i] == '\n') {
@@ -1303,7 +1297,13 @@ final class EditSplice {
             }
             String trimmed = line.substring(leading);
             boolean closingMarker = inVerbatim && trim(line).equals("))");
-            boolean opens = !inVerbatim && trimmed.endsWith("((");
+            boolean opens = !inVerbatim && trimmed.equals("((");
+            if (!inVerbatim && !opens && trimmed.endsWith("((")) {
+                byte[] bytes = trimmed.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                var sep = Keys.scanColon(bytes, 0, bytes.length);
+                opens = sep.kind == Keys.Colon.FOUND
+                        && Bytes.skipWs(bytes, sep.index + 1, bytes.length) == bytes.length - 2;
+            }
             if (i > 0) {
                 out.append(eol);
             }

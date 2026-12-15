@@ -128,9 +128,12 @@ jobs:
           python-version: '3.x'
 
       - name: Build native library
-        run: cargo build --release -p ktav-cabi
+        run: |
+          cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
+          cargo build --locked --release -p ktav-cabi
 
-      - name: Verify generated lockfile uses the pinned core revision
+      - name: Verify generated lockfile uses the pinned core version
         shell: bash
         run: |
           python - <<'PY'
@@ -138,12 +141,12 @@ jobs:
           with open('Cargo.lock', 'rb') as source:
               packages = tomllib.load(source)['package']
           core = [package for package in packages if package['name'] == 'ktav']
-          expected_source = 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e'
-          if len(core) != 1 or core[0].get('source') != expected_source:
-              raise SystemExit(f'expected exactly one ktav from pinned git revision; found {core!r}')
+          expected_source = 'registry+https://github.com/rust-lang/crates.io-index'
+          if len(core) != 1 or core[0].get('source') != expected_source or core[0].get('checksum') != '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257':
+              raise SystemExit(f'expected exactly one ktav from crates.io registry; found {core!r}')
           if core[0].get('version') != '0.9.0':
               raise SystemExit(f"expected ktav core 0.9.0; found {core[0].get('version')!r}")
-          print('generated lockfile resolves ktav 0.9.0 from the pinned core revision')
+          print('generated lockfile resolves ktav 0.9.0 from the pinned core version')
           PY
 
       - name: Verify required native ABI symbols
@@ -198,7 +201,10 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: Stage this PR's native artifact for the consumer
-        run: cargo build --release -p ktav-cabi
+        run: |
+          cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
+          cargo build --locked --release -p ktav-cabi
       - name: Install the candidate package into an isolated maven repo
         run: |
           set -euo pipefail
@@ -333,10 +339,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - run: python -I ci/portable09.py "${{ runner.temp }}/portable09.json"
       - name: Pure-backend tests (no cargo)
+        env:
+          KTAV_PORTABLE: ${{ runner.temp }}/portable09.json
         run: >
           ./gradlew :lib:test --no-daemon --stacktrace
           --tests "lang.ktav.PureConformanceTest"
+          --tests "lang.ktav.Portable09Test"
+          --tests "lang.ktav.EditValueTest.sharedLayoutPure"
           --tests "lang.ktav.PureApiTest"
           --tests "lang.ktav.PureNegativeTest"
           --tests "lang.ktav.PureRegressionTest"
@@ -537,9 +548,12 @@ jobs:
           python-version: '3.x'
 
       - name: Build DEBUG native library
-        run: cargo build -p ktav-cabi
+        run: |
+          cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
+          cargo build --locked -p ktav-cabi
 
-      - name: Verify generated lockfile uses the pinned core revision
+      - name: Verify generated lockfile uses the pinned core version
         shell: bash
         run: |
           python - <<'PY'
@@ -547,12 +561,12 @@ jobs:
           with open('Cargo.lock', 'rb') as source:
               packages = tomllib.load(source)['package']
           core = [package for package in packages if package['name'] == 'ktav']
-          expected_source = 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e'
-          if len(core) != 1 or core[0].get('source') != expected_source:
-              raise SystemExit(f'expected exactly one ktav from pinned git revision; found {core!r}')
+          expected_source = 'registry+https://github.com/rust-lang/crates.io-index'
+          if len(core) != 1 or core[0].get('source') != expected_source or core[0].get('checksum') != '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257':
+              raise SystemExit(f'expected exactly one ktav from crates.io registry; found {core!r}')
           if core[0].get('version') != '0.9.0':
               raise SystemExit(f"expected ktav core 0.9.0; found {core[0].get('version')!r}")
-          print('generated lockfile resolves ktav 0.9.0 from the pinned core revision')
+          print('generated lockfile resolves ktav 0.9.0 from the pinned core version')
           PY
 
       - name: Empty-input tests against the real debug artifact

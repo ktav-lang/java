@@ -29,10 +29,11 @@ jobs:
       - name: Generate and verify the single candidate lock
         run: |
           set -euo pipefail
-          grep -F 'rev = "c1d569f60b7f64fe94b5f022082a52c0bcac194e"' Cargo.toml \
-            || { echo 'workspace does not pin the reviewed core revision' >&2; exit 1; }
+          grep -F 'ktav = { version = "0.9.*" }' Cargo.toml \
+            || { echo 'workspace must require ktav 0.9.*' >&2; exit 1; }
           test "$(git rev-parse HEAD)" = "$SOURCE_REF"
           cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
           python3 - <<'PY'
           import hashlib
           import json
@@ -41,7 +42,7 @@ jobs:
           core = [item for item in tomllib.loads(pathlib.Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
           expected = {
               'version': '0.9.0',
-              'source': 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e',
+              'source': 'registry+https://github.com/rust-lang/crates.io-index', 'checksum': '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257',
           }
           if len(core) != 1:
               raise SystemExit('expected exactly one ktav core')
@@ -50,7 +51,7 @@ jobs:
                   raise SystemExit(f'ktav {field} mismatch: {core[0].get(field)!r}')
           lock_sha256 = hashlib.sha256(pathlib.Path('Cargo.lock').read_bytes()).hexdigest()
           pathlib.Path('core-provenance.json').write_text(json.dumps(
-              {'source': expected['source'], 'version': expected['version'], 'lock_sha256': lock_sha256},
+              {**expected, 'lock_sha256': lock_sha256},
               sort_keys=True) + '\n', encoding='utf-8')
           print('single candidate lock verified; lock ' + lock_sha256)
           PY
@@ -170,7 +171,7 @@ jobs:
               Path('Cargo.lock').write_bytes(lock)
           # New candidate: no historical lock bytes are reused; Cargo.lock
           # is generated after the toolchain step and bound by strict
-          # git provenance in the "Prepare locked ..." step below.
+          # registry provenance in the "Prepare locked ..." step below.
           record = {name: {'baseline_sha256': baseline[name], 'compiled_sha256': hashlib.sha256(Path(name).read_bytes()).hexdigest()} for name in overlay}
           (Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-source-overlay.json').write_text(json.dumps(record, sort_keys=True, indent=2) + '\n', encoding='utf-8')
       - uses: actions/setup-python@v5
@@ -209,7 +210,7 @@ jobs:
           from pathlib import Path
           # The lock bytes must EXIST and be verified before the first
           # read: historical binds the reviewed lock bytes in the bind
-          # step; the candidate GENERATES the lock from the pinned git
+          # step; the candidate uses the verified crates.io
           # core here. Both CPU matrix targets build against the SAME
           # generated lock, whose sha256 is recorded in the evidence
           # provenance (no invented hashes).
@@ -222,8 +223,8 @@ jobs:
               if core[0]['version'] != '0.8.1' or core[0]['checksum'] != '7140dfe2fa6c320e74768cd6a637828c2d26f81746254f4fcd805f3993bd3fd5':
                   raise SystemExit('original registry core identity differs')
           else:
-              if 'rev = "c1d569f60b7f64fe94b5f022082a52c0bcac194e"' not in Path('Cargo.toml').read_text():
-                  raise SystemExit('workspace does not pin the reviewed core revision')
+              if 'ktav = { version = "0.9.*" }' not in Path('Cargo.toml').read_text():
+                  raise SystemExit('workspace must require ktav 0.9.*')
               lock_dir = Path(os.environ['RUNNER_TEMP']) / 'candidate-lock'
               provenance_record = json.loads((lock_dir / 'core-provenance.json').read_bytes())
               lock = (lock_dir / 'Cargo.lock').read_bytes()
@@ -233,10 +234,10 @@ jobs:
               core = [item for item in tomllib.loads(Path('Cargo.lock').read_text())['package'] if item['name'] == 'ktav']
               if len(core) != 1:
                   raise SystemExit('expected exactly one ktav core')
-              expected = {'version': '0.9.0', 'source': 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e'}
+              expected = {'version': '0.9.0', 'source': 'registry+https://github.com/rust-lang/crates.io-index', 'checksum': '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257'}
               for field, value in expected.items():
                   if core[0].get(field) != value:
-                      raise SystemExit(f'candidate core git provenance differs: {field}={core[0].get(field)!r}')
+                      raise SystemExit(f'candidate core registry provenance differs: {field}={core[0].get(field)!r}')
               candidate_lock_sha256 = hashlib.sha256(Path('Cargo.lock').read_bytes()).hexdigest()
           evidence = Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-evidence'
           subprocess.run([sys.executable, 'scripts/prepare_cabi_notices.py', str(evidence)], check=True)
@@ -246,7 +247,7 @@ jobs:
               # after prepare, so nothing rewrites them.
               if Path('Cargo.lock').read_bytes() != (evidence / 'Cargo.lock').read_bytes():
                   raise SystemExit('prepared evidence lock differs from the verified candidate lock')
-              provenance_record = provenance_record or {'source': expected['source'], 'version': expected['version'], 'lock_sha256': candidate_lock_sha256}
+              provenance_record = provenance_record or {**expected, 'lock_sha256': candidate_lock_sha256}
               if provenance_record['lock_sha256'] != candidate_lock_sha256:
                   raise SystemExit('candidate provenance lock sha differs from the verified lock')
               (evidence / 'core-provenance.json').write_text(json.dumps(provenance_record, sort_keys=True) + '\n', encoding='utf-8')
@@ -301,7 +302,7 @@ jobs:
               raise SystemExit('candidate compiler missing')
           evidence = root / 'cabi-gnullvm-evidence'
           (evidence / 'compiler-version.txt').write_bytes(subprocess.check_output([str(compiler), '--version']))
-          record = {'source_ref': os.environ['SOURCE_REF'], 'tooling_ref': os.environ['GITHUB_SHA'], 'target': os.environ['CABI_TARGET'], 'sdk_archive_sha256': checksum.hexdigest(), 'sdk_source': url, 'core_git_source': (None if os.environ['SOURCE_REF'] == 'b252ccfaed66505952ad63a99663e8b6ff530d62' else 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e'), 'notice_overlay': json.loads((root / 'cabi-gnullvm-source-overlay.json').read_text(encoding='utf-8')), 'coverage': ('Original Java 0.8.1 C ABI GNU candidate; separate host-language consumers required before production integration. No historical asset clearance.' if os.environ['SOURCE_REF'] == 'b252ccfaed66505952ad63a99663e8b6ff530d62' else 'Java 0.9.0 candidate C ABI GNU build from git-pinned core c1d569f60b7f64fe94b5f022082a52c0bcac194e; separate host-language consumers required before production integration. No historical asset clearance.')}
+          record = {'source_ref': os.environ['SOURCE_REF'], 'tooling_ref': os.environ['GITHUB_SHA'], 'target': os.environ['CABI_TARGET'], 'sdk_archive_sha256': checksum.hexdigest(), 'sdk_source': url, 'core_registry_source': (None if os.environ['SOURCE_REF'] == 'b252ccfaed66505952ad63a99663e8b6ff530d62' else 'registry+https://github.com/rust-lang/crates.io-index'), 'notice_overlay': json.loads((root / 'cabi-gnullvm-source-overlay.json').read_text(encoding='utf-8')), 'coverage': ('Original Java 0.8.1 C ABI GNU candidate; separate host-language consumers required before production integration. No historical asset clearance.' if os.environ['SOURCE_REF'] == 'b252ccfaed66505952ad63a99663e8b6ff530d62' else 'Java 0.9.0 candidate C ABI GNU build from ktav 0.9.0 from crates.io; separate host-language consumers required before production integration. No historical asset clearance.')}
           (evidence / 'source-provenance.json').write_text(json.dumps(record, sort_keys=True, indent=2) + '\n', encoding='utf-8')
           key = 'CARGO_TARGET_' + os.environ['CABI_TARGET'].upper().replace('-', '_') + '_LINKER'
           flags = ['-C', 'target-feature=+crt-static', '-C', 'link-arg=-Wl,-Map,' + (evidence / 'native-link.map').as_posix(), '-C', 'link-arg=-Wl,--reproduce=' + (root / 'cabi-gnullvm-link.tar').as_posix()]

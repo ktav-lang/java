@@ -22,7 +22,7 @@ final class Layout {
 
     static String adjust(byte[] source, String candidate, EditTree.Node root,
             List<String> path, Value replacement, int from, int to,
-            int inserted) {
+            int inserted, boolean rawPair) {
         long[] owner = inlineOwner(source, root, path, from);
         if (owner == null) {
             return candidate;
@@ -37,7 +37,7 @@ final class Layout {
             throw EditError.unsupported("invalid layout range");
         }
         byte[] cb = candidate.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        if (newEnd > cb.length || end > cb.length) {
+        if (newEnd > cb.length || end > source.length) {
             throw EditError.unsupported("invalid layout boundaries");
         }
         String body = Bytes.text(cb, start, newEnd);
@@ -48,7 +48,7 @@ final class Layout {
         // growth check from the CANDIDATE line — comparing the candidate
         // against itself would never fire.
         int limit = Math.max(codePoints(physicalLineText(source, from)), 100);
-        boolean force = requiresBlock(replacement, 0);
+        boolean force = requiresBlock(replacement, 0, rawPair);
         if (!force && codePoints(physicalLineText(cb, from)) <= limit) {
             return candidate;
         }
@@ -93,16 +93,10 @@ final class Layout {
             if (node == null) {
                 throw EditError.notFound();
             }
-            if (node.slot != null) {
-                int start;
-                int end;
-                if (node.slot.kind == EditTree.Slot.BLOCK) {
-                    start = node.slot.b0;
-                    end = node.slot.b1;
-                } else {
-                    start = node.slot.b0;
-                    end = node.slot.b1;
-                }
+            var owner = node.slot != null ? node.slot : node.physical;
+            if (owner != null && owner.b0 <= pos && pos <= owner.b1) {
+                int start = owner.b0;
+                int end = owner.b1;
                 if ((node.kind == EditTree.Node.OBJECT
                         || node.kind == EditTree.Node.ARRAY)
                         && start >= 0 && end <= source.length
@@ -168,7 +162,7 @@ final class Layout {
 
     // ── Block criteria ──────────────────────────────────────────────────
 
-    private static boolean requiresBlock(Value value, int depth) {
+    private static boolean requiresBlock(Value value, int depth, boolean rawPair) {
         if (depth > PureParser.MAX_DEPTH) {
             throw EditError.unsupported(
                     "replacement nesting exceeds inline depth limit ("
@@ -179,7 +173,7 @@ final class Layout {
             if (sv.indexOf('\n') >= 0 || sv.indexOf('\r') >= 0) {
                 return true;
             }
-            String encoded = EditSplice.encodeInline(sv, false);
+            String encoded = EditSplice.encodeInline(sv, !rawPair && EditSplice.needsRawMarker(sv));
             int escapes = 0;
             for (int i = 0; i < encoded.length(); i++) {
                 if (encoded.charAt(i) == '\\') {
@@ -194,7 +188,7 @@ final class Layout {
         }
         if (value instanceof Value.Obj o) {
             for (Value child : o.entries().values()) {
-                if (requiresBlock(child, depth + 1)) {
+                if (requiresBlock(child, depth + 1, false)) {
                     return true;
                 }
             }
@@ -202,7 +196,7 @@ final class Layout {
         }
         if (value instanceof Value.Arr a) {
             for (Value child : a.items()) {
-                if (requiresBlock(child, depth + 1)) {
+                if (requiresBlock(child, depth + 1, false)) {
                     return true;
                 }
             }
@@ -245,6 +239,9 @@ final class Layout {
             Keys.ColonResult cr = null;
             boolean raw = false;
             if (object) {
+                if (pe - ps >= 2 && cb[ps] == '#' && cb[ps + 1] == '#') {
+                    return null;
+                }
                 cr = Keys.scanColon(cb, ps, pe);
                 if (cr.kind != Keys.Colon.FOUND) {
                     throw EditError.unsupported("inline pair has no separator");
@@ -253,13 +250,19 @@ final class Layout {
             }
             out.append(eol);
             out.append(childIndent);
-            boolean partCompound = isCompound(Bytes.text(cb, ps, pe));
+            int valueStart = object ? Bytes.skipWs(cb, cr.index + 1, pe) : ps;
+            boolean partCompound = isCompound(Bytes.text(cb, valueStart, pe));
             if (!raw && partCompound && touched
                     && (force || codePoints(childIndent)
                             + codePoints(Bytes.text(cb, ps, pe)) > limit)) {
+                if (object) {
+                    out.append(Bytes.text(cb, ps, valueStart));
+                    if (valueStart == cr.index + 1) out.append(' ');
+                }
+                offset = valueStart - bodyStart;
                 int local0 = Math.max(ch0 - offset, 0);
                 int local1 = Math.max(ch1 - offset, 0);
-                String child = expand(cb, ps, pe, childIndent, eol, limit,
+                String child = expand(cb, valueStart, pe, childIndent, eol, limit,
                         local0, local1, force, depth + 1);
                 if (child == null) {
                     return null;
@@ -342,7 +345,7 @@ final class Layout {
                 return null;
             }
             for (String l : sv.split("\n", -1)) {
-                if (trimSpacesTabs(l).equals("))")) {
+                if (EditSplice.trim(l).equals("))")) {
                     return null;
                 }
             }
@@ -416,7 +419,7 @@ final class Layout {
 
     private static String verbatimBlock(String s, String indent, String eol) {
         for (String line : s.split("\n", -1)) {
-            if (line.trim().equals("))")) {
+            if (EditSplice.trim(line).equals("))")) {
                 throw EditError.unsupported(
                         "multiline string contains a line equal to '))';"
                                 + " no lossless verbatim form exists");
@@ -575,19 +578,6 @@ final class Layout {
         }
     }
 
-    /** Trim only ' ' and '\t' (the reference's `trim_matches(' '|'\t')`). */
-    private static String trimSpacesTabs(String s) {
-        int b = 0;
-        int e = s.length();
-        while (b < e && (s.charAt(b) == ' ' || s.charAt(b) == '\t')) {
-            b++;
-        }
-        while (e > b && (s.charAt(e - 1) == ' ' || s.charAt(e - 1) == '\t')) {
-            e--;
-        }
-        return s.substring(b, e);
-    }
-
     private static boolean isCompound(String body) {
         return (body.startsWith("{") && body.endsWith("}"))
                 || (body.startsWith("[") && body.endsWith("]"));
@@ -628,10 +618,9 @@ final class Layout {
         while (start > 0 && b[start - 1] != '\n' && b[start - 1] != '\r') {
             start--;
         }
-        int end = start;
-        while (end < b.length && (b[end] == ' ' || b[end] == '\t')) {
-            end++;
-        }
+        if (start == 0 && b.length >= 3 && b[0] == (byte) 0xef
+                && b[1] == (byte) 0xbb && b[2] == (byte) 0xbf) start = 3;
+        int end = Bytes.skipWs(b, start, b.length);
         return Bytes.text(b, start, end);
     }
 

@@ -290,6 +290,7 @@ final class PureApiTest {
     void formatIsFixedPointAndPreservesComments() {
         String src = "## header\nservice: web\n\n\n## nested\ndb.timeout: 30\n\n\n";
         String once = lang.ktav.pure.PureKtav.format(src);
+        assertEquals("## header\nservice: web\ndb: {\n    ## nested\n    timeout: 30\n}\n", once);
         assertTrue(once.contains("## header"), "comment must survive: " + once);
         assertTrue(once.contains("## nested"), "nested comment must survive: " + once);
         assertTrue(!once.contains("\n\n\n"), "blank runs collapse to one: " + once);

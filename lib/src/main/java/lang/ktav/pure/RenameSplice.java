@@ -37,7 +37,7 @@ final class RenameSplice {
         if (target.slot.kind == EditTree.Slot.ITEM || target.slot.kind == EditTree.Slot.BLOCK && target.slot.anchor < 0)
             throw EditError.unsupported("rename of an Array element is not supported; only Object keys can be renamed");
         int colon = target.slot.anchor;
-        int[] keyRange = pairKeyRange(source, colon);
+        int[] keyRange = target.inline ? Bytes.trim(source, target.keyStart, colon) : pairKeyRange(source, colon);
         int keyStart = keyRange[0], keyEnd = keyRange[1];
         if (keyStart >= keyEnd) throw EditError.unsupported("internal: empty key range");
         List<int[]> rawSegments = Keys.splitPath(source, keyStart, keyEnd);

@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 SOURCE = 'b252ccfaed66505952ad63a99663e8b6ff530d62'
-CANDIDATE_CORE = 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e'
+CANDIDATE_CORE = 'registry+https://github.com/rust-lang/crates.io-index'
 TARGETS = {'x86_64-pc-windows-gnullvm': 'ktav_cabi-windows-amd64.dll', 'aarch64-pc-windows-gnullvm': 'ktav_cabi-windows-arm64.dll'}
 
 
@@ -19,20 +19,20 @@ def candidate_core_identity(evidence, expected_source_sha):
     source = json.loads((evidence / 'source-provenance.json').read_bytes())
     if source.get('source_ref') != expected_source_sha:
         raise ValueError('candidate staged from an unexpected source')
-    if source.get('core_git_source') != CANDIDATE_CORE:
-        raise ValueError('candidate core git provenance differs')
+    if source.get('core_registry_source') != CANDIDATE_CORE:
+        raise ValueError('candidate core registry provenance differs')
     try:
         core_lock = json.loads((evidence / 'core-provenance.json').read_bytes())
     except (ValueError, json.JSONDecodeError):
         raise ValueError('candidate core lock provenance missing or unreadable')
-    if core_lock.get('source') != CANDIDATE_CORE or core_lock.get('version') != '0.9.0':
+    if core_lock.get('source') != CANDIDATE_CORE or core_lock.get('checksum') != '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257' or core_lock.get('version') != '0.9.0':
         raise ValueError('candidate core lock identity differs')
     if core_lock.get('lock_sha256') != hashlib.sha256((evidence / 'Cargo.lock').read_bytes()).hexdigest():
         raise ValueError('candidate staged against a different Cargo.lock')
     import tomllib
     lock = tomllib.loads((evidence / 'Cargo.lock').read_text())
     cores = [item for item in lock.get('package', []) if item['name'] == 'ktav']
-    if len(cores) != 1 or cores[0].get('version') != '0.9.0' or cores[0].get('source') != 'git+https://github.com/ktav-lang/rust?rev=c1d569f60b7f64fe94b5f022082a52c0bcac194e#c1d569f60b7f64fe94b5f022082a52c0bcac194e':
+    if len(cores) != 1 or cores[0].get('version') != '0.9.0' or cores[0].get('source') != CANDIDATE_CORE or cores[0].get('checksum') != '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257':
         raise ValueError('candidate Cargo.lock core identity differs')
 
 

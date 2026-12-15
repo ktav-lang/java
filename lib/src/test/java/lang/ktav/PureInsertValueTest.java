@@ -352,7 +352,7 @@ final class PureInsertValueTest {
 
     @Test void inlineRootLayoutWithBomAndSpaces() {
         String source = "﻿  {x: 1}\r\n";
-        String expected = "﻿  {\r\n    x: 1\r\n    y: ((\r\nfirst\r\nsecond\r\n    ))\r\n}\r\n";
+        String expected = "﻿  {\r\n      x: 1\r\n      y: ((\r\nfirst\r\nsecond\r\n      ))\r\n  }\r\n";
         Value value = s("first\nsecond");
         Value tree = o("x", i("1"), "y", value);
         byte[] bytes = source.getBytes(StandardCharsets.UTF_8);

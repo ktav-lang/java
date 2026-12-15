@@ -31,7 +31,12 @@ final class RemoveSplice {
         int from, to;
         boolean inlineParent = target.inline;
         if (inlineParent) {
-            int[] range = inlineRange(source, parentNode, target, tree, segments.size() == 1);
+            int depth = segments.size() - 1;
+            while (depth > 0 && parentNode.slot == null && (parentNode.physical == null
+                    || target.slot.anchor < parentNode.physical.b0 || target.slot.anchor >= parentNode.physical.b1)) {
+                parentNode = descend(tree.root, segments.subList(0, --depth));
+            }
+            int[] range = inlineRange(source, parentNode, target, tree, depth == 0);
             from = range[0]; to = range[1];
         } else {
             from = lineStart(source, target.slot.kind == EditTree.Slot.BLOCK
@@ -61,89 +66,39 @@ final class RemoveSplice {
         try { parsed = PureParser.parse(bytes, bomStart, false); }
         catch (SourceError ignored) { /* try no-prune materialization below */ }
         Value expected = removeAt(original, segments, index);
-        if (expected.equals(parsed)) return result;
-        String materialized = materializeEmptyDotted(source, from, to, segments, expected, tree.root,
-                bomStart);
-        if (materialized == null) throw EditError.unsupported("semantic mismatch after removal");
-        result = materialized;
+        if (parsed != null && EditSplice.ordered(expected, parsed)
+                && !(from == 0 && result.startsWith("﻿") && bomStart == 0)) return result;
+        var slot = target.slot;
+        if (segments.size() == 1 && !tree.rootExplicit && !tree.root.inline && index == 0) {
+            var items = tree.root.items;
+            if (items.size() == 1) {
+                int start = slot.kind == EditTree.Slot.BLOCK ? slot.b0 : slot.anchor;
+                result = Bytes.text(source, 0, start) + "[]" + Bytes.text(source, slot.b1, source.length);
+            } else {
+                var first = items.get(1);
+                if (first.kind == EditTree.Node.SCALAR && first.slot.kind == EditTree.Slot.ITEM) {
+                    result = Bytes.text(source, 0, from) + Bytes.text(source, to, first.slot.anchor)
+                            + ":: " + Bytes.text(source, first.slot.anchor, source.length);
+                } else {
+                    String nl = EditSplice.detectEol(source, from);
+                    int end = items.get(items.size() - 1).slot.b1;
+                    result = Bytes.text(source, 0, from) + "[" + nl + Bytes.text(source, to, end)
+                            + nl + "]" + Bytes.text(source, end, source.length);
+                }
+            }
+        } else if (slot.anchor >= 0 && slot.kind != EditTree.Slot.ITEM) {
+            int start = target.inline ? target.keyStart : Math.max(bomStart, lineStart(source, slot.anchor));
+            var parts = Keys.splitPath(source, start, slot.anchor);
+            if (parts.size() < 2) throw EditError.unsupported("cannot preserve object after removal");
+            int dot = parts.get(parts.size() - 1)[0] - 1;
+            int end = Bytes.trim(source, start, dot)[1];
+            result = Bytes.text(source, 0, end) + ": {}" + Bytes.text(source, slot.b1, source.length);
+        } else throw EditError.unsupported("semantic mismatch after removal");
         bytes = result.getBytes(StandardCharsets.UTF_8);
         try { parsed = PureParser.parse(bytes, bomStart, false); }
         catch (SourceError e) { throw EditError.unsupported("patch produced an invalid document: " + e.getMessage()); }
-        if (!expected.equals(parsed)) throw EditError.unsupported("semantic mismatch after removal");
+        if (!EditSplice.ordered(expected, parsed)) throw EditError.unsupported("semantic mismatch after removal");
         return result;
-    }
-
-    private static String materializeEmptyDotted(byte[] source, int from, int to,
-                                                   List<String> path, Value expected,
-                                                   EditTree.Node root, int bomStart) {
-        if (path.size() < 2 || to <= from) return null;
-        Value v = expected;
-        for (int i = 0; i < path.size() - 1; i++) {
-            if (v instanceof Value.Obj o) v = o.entries().get(path.get(i));
-            else if (v instanceof Value.Arr a) {
-                int index;
-                try { index = arrayIndex(path.get(i), a.items().size()); }
-                catch (EditError e) { return null; }
-                v = a.items().get(index);
-            } else return null;
-            if (v == null) return null;
-        }
-        if (!(v instanceof Value.Obj o) || !o.entries().isEmpty()) return null;
-        int emptyAt = -1;
-        for (int i = 0; i < path.size() - 1; i++) {
-            if (isEmptyObjectAt(expected, path, i + 1)) { emptyAt = i; break; }
-        }
-        if (emptyAt < 0) return null;
-        int containerDepth = 0;
-        EditTree.Node cursor = root;
-        for (int i = 0; i < path.size() - 1; i++) {
-            String segment = path.get(i);
-            if (cursor.kind == EditTree.Node.OBJECT) cursor = cursor.entries.get(segment);
-            else if (cursor.kind == EditTree.Node.ARRAY) {
-                int index;
-                try { index = arrayIndex(segment, cursor.items.size()); }
-                catch (EditError e) { return null; }
-                cursor = cursor.items.get(index);
-            } else break;
-            if (cursor == null) break;
-            if (cursor.slot != null) containerDepth = i + 1;
-        }
-        if (emptyAt < containerDepth) return null;
-        int leadLen = from < source.length && source[from] == '\r'
-                ? (from + 1 < source.length && source[from + 1] == '\n' ? 2 : 1)
-                : from < source.length && source[from] == '\n' ? 1 : 0;
-        int lineStartOff = from + leadLen;
-        int indentEnd = lineStartOff;
-        while (indentEnd < to && Bytes.wsAt(source, indentEnd, to) > 0)
-            indentEnd += Bytes.wsAt(source, indentEnd, to);
-        String indent = Bytes.text(source, lineStartOff, indentEnd);
-        StringBuilder key = new StringBuilder();
-        for (int i = containerDepth; i <= path.size() - 2; i++) {
-            if (i > containerDepth) key.append('.');
-            PureWriter.pushEscapedKeySegment(path.get(i), false, key);
-        }
-        String suffix = Bytes.text(source, to, source.length);
-        String ending = "";
-        if (to > from && (source[to - 1] == '\n' || source[to - 1] == '\r')) {
-            if (source[to - 1] == '\n' && to >= 2 && source[to - 2] == '\r') ending = "\r\n";
-            else ending = source[to - 1] == '\n' ? "\n" : "\r";
-        }
-        return Bytes.text(source, 0, from) + Bytes.text(source, from, lineStartOff)
-                + indent + key + ": {}" + ending + suffix;
-    }
-
-    private static boolean isEmptyObjectAt(Value root, List<String> path, int depth) {
-        Value value = root;
-        for (int i = 0; i < depth; i++) {
-            String segment = path.get(i);
-            if (value instanceof Value.Obj object) value = object.entries().get(segment);
-            else if (value instanceof Value.Arr array) {
-                try { value = array.items().get(arrayIndex(segment, array.items().size())); }
-                catch (EditError e) { return false; }
-            } else return false;
-            if (value == null) return false;
-        }
-        return value instanceof Value.Obj object && object.entries().isEmpty();
     }
 
     private static int[] inlineRange(byte[] source, EditTree.Node parent, EditTree.Node target,
@@ -157,9 +112,10 @@ final class RemoveSplice {
             if (p0 + 2 < p1 && source[p0] == (byte) 0xef
                     && source[p0 + 1] == (byte) 0xbb && source[p0 + 2] == (byte) 0xbf) p0 += 3;
         } else {
-            if (parent.slot == null)
+            var slot = parent.slot != null ? parent.slot : parent.physical;
+            if (slot == null)
                 throw EditError.unsupported("inline parent range unavailable");
-            p0 = parent.slot.b0; p1 = parent.slot.b1;
+            p0 = slot.b0; p1 = slot.b1;
         }
         int anchor = target.slot.anchor;
         int open = p0;

@@ -15,7 +15,7 @@ itself — for the latter see
 
 - Add native and standalone pure editing by textual path or literal segments: source splicing, preserved container forms, minimal readability transitions, comment protection, byte-identical no-op and semantic verification.
 - Apply 0.9 source diagnostics and the pinned 412-case conformance corpus, including 72 diagnostic fixtures with raw UTF-8 byte locations and EOF opener spans.
-- Native uses the immutable 0.9.0-candidate core pinned to its exact git revision, with C ABI 2; pure remains independent of native binaries. Package versions move to 0.9.0 in this candidate; nothing is published yet.
+- Native uses `ktav = "0.9.*"` from crates.io, with C ABI 2; pure remains independent of native binaries. Package versions move to 0.9.0 in this candidate; nothing is published yet.
 
 ### Documentation
 

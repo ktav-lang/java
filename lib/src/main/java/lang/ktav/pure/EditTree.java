@@ -65,6 +65,8 @@ final class EditTree {
         boolean inline;
         /** null — synthetic (dotted intermediate, root, or unattached inline). */
         Slot slot;
+        Slot physical;
+        int keyStart;
         final Map<String, Node> entries; // OBJECT
         final List<Node> items;          // ARRAY
 
@@ -563,6 +565,7 @@ final class EditTree {
                     v = Bytes.skipWs(b, colon + 1, e);
                 }
                 Node child = inlineChild(v, e, depth);
+                child.keyStart = s;
                 child.slot = Slot.pair(colon, v, e);
                 insertValue(table, key, child);
             }
@@ -715,6 +718,7 @@ final class EditTree {
                     throw EditError.unsupported(
                             "internal: dotted descent through a scalar");
                 } else {
+                    if (next.slot != null) next.physical = next.slot;
                     next.slot = null; // reopen / dotted intermediate
                 }
                 cur = next;
