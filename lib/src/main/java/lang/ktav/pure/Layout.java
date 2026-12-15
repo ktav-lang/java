@@ -93,16 +93,10 @@ final class Layout {
             if (node == null) {
                 throw EditError.notFound();
             }
-            if (node.slot != null) {
-                int start;
-                int end;
-                if (node.slot.kind == EditTree.Slot.BLOCK) {
-                    start = node.slot.b0;
-                    end = node.slot.b1;
-                } else {
-                    start = node.slot.b0;
-                    end = node.slot.b1;
-                }
+            var owner = node.slot != null ? node.slot : node.physical;
+            if (owner != null && owner.b0 <= pos && pos <= owner.b1) {
+                int start = owner.b0;
+                int end = owner.b1;
                 if ((node.kind == EditTree.Node.OBJECT
                         || node.kind == EditTree.Node.ARRAY)
                         && start >= 0 && end <= source.length
@@ -256,13 +250,19 @@ final class Layout {
             }
             out.append(eol);
             out.append(childIndent);
-            boolean partCompound = isCompound(Bytes.text(cb, ps, pe));
+            int valueStart = object ? Bytes.skipWs(cb, cr.index + 1, pe) : ps;
+            boolean partCompound = isCompound(Bytes.text(cb, valueStart, pe));
             if (!raw && partCompound && touched
                     && (force || codePoints(childIndent)
                             + codePoints(Bytes.text(cb, ps, pe)) > limit)) {
+                if (object) {
+                    out.append(Bytes.text(cb, ps, valueStart));
+                    if (valueStart == cr.index + 1) out.append(' ');
+                }
+                offset = valueStart - bodyStart;
                 int local0 = Math.max(ch0 - offset, 0);
                 int local1 = Math.max(ch1 - offset, 0);
-                String child = expand(cb, ps, pe, childIndent, eol, limit,
+                String child = expand(cb, valueStart, pe, childIndent, eol, limit,
                         local0, local1, force, depth + 1);
                 if (child == null) {
                     return null;
@@ -631,10 +631,9 @@ final class Layout {
         while (start > 0 && b[start - 1] != '\n' && b[start - 1] != '\r') {
             start--;
         }
-        int end = start;
-        while (end < b.length && (b[end] == ' ' || b[end] == '\t')) {
-            end++;
-        }
+        if (start == 0 && b.length >= 3 && b[0] == (byte) 0xef
+                && b[1] == (byte) 0xbb && b[2] == (byte) 0xbf) start = 3;
+        int end = Bytes.skipWs(b, start, b.length);
         return Bytes.text(b, start, end);
     }
 

@@ -23,20 +23,20 @@ final class Portable09Test {
         String file = System.getenv("KTAV_PORTABLE");
         if (file == null) return; // Generated in the no-native job.
         var rows = ((Value.Arr) WireJson.decode(Files.readAllBytes(Path.of(file)))).items();
-        assertEquals(1576, rows.size());
+        assertEquals(1577, rows.size());
         assertAll(IntStream.range(0, rows.size()).mapToObj(i -> (Executable) () -> {
             var row = ((Value.Arr) rows.get(i)).items();
             try {
                 run(row);
             } catch (RuntimeException | AssertionError ex) {
-                throw new AssertionError("case " + i + ": " + row, ex);
+                throw new AssertionError("case " + i + ": " + ex + " " + row, ex);
             }
         }));
     }
 
     private static void run(List<Value> row) {
         String op = str(row.get(0)), src = str(row.get(1)), path = str(row.get(2));
-        Value arg = WireJson.decode(str(row.get(3)).getBytes(UTF_8));
+        Value arg = op.equals("utf8") ? row.get(3) : WireJson.decode(str(row.get(3)).getBytes(UTF_8));
         String want = str(row.get(4));
         var keys = ((Value.Arr) row.get(5)).items().stream().map(Portable09Test::str).toList();
         switch (op) {
@@ -50,6 +50,8 @@ final class Portable09Test {
             }
             case "remove" -> {
                 assertEquals(want, PureKtav.removeValue(src, path));
+                assertEquals(want, PureKtav.removeValue(src.getBytes(UTF_8), path));
+                assertEquals(want, PureKtav.removeValueSegments(src.getBytes(UTF_8), keys));
                 assertEquals(want, PureKtav.removeValueSegments(src, keys));
             }
             case "rename" -> {
@@ -81,6 +83,13 @@ final class Portable09Test {
             case "format" -> assertEquals(want, PureKtav.format(src));
             case "trivia" -> assertEquals(Boolean.parseBoolean(want),
                     !PureKtav.format(src).equals(PureKtav.canonicalFromSource(src)));
+            case "utf8" -> {
+                String[] octets = str(row.get(3)).replace("[", "").replace("]", "").split(",");
+                byte[] input = new byte[octets.length];
+                for (int i = 0; i < input.length; i++) input[i] = (byte) Integer.parseInt(octets[i]);
+                assertEquals("InvalidUtf8", assertThrows(KtavException.class,
+                        () -> PureKtav.loads(input)).getError());
+            }
             case "invalid" -> assertThrows(KtavException.class, () -> PureKtav.loads(src));
             case "value" -> assertArrayEquals(WireJson.encode(arg), WireJson.encode(PureKtav.loads(src)));
             case "roundtrip", "document" -> {

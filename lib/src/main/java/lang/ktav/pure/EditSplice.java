@@ -155,7 +155,8 @@ final class EditSplice {
             if (at == bomStart && bomStart > 0) {
                 addition = eol + blockPair;
             } else if (at == 0) {
-                addition = blockPair;
+                addition = key.startsWith("﻿") && blockPair.startsWith(key + ":")
+                        ? "\"" + key + "\"" + blockPair.substring(key.length()) : blockPair;
             } else if (hasFinalEol) {
                 addition = blockPair + eol;
             } else {
@@ -304,7 +305,7 @@ final class EditSplice {
         if (target == null) {
             throw EditError.notFound();
         }
-        if (target.equals(replacement)) {
+        if (ordered(target, replacement)) {
             return Bytes.text(b, 0, b.length);
         }
 
@@ -347,7 +348,7 @@ final class EditSplice {
                 if (inlineItem) {
                     existingRaw = false;
                 } else {
-                    existingRaw = b[a + 1] == ':';
+                    existingRaw = a + 1 < b.length && b[a] == ':' && b[a + 1] == ':';
                     if (existingRaw) {
                         if (a + 2 > b0) {
                             throw EditError.unsupported(
@@ -409,8 +410,9 @@ final class EditSplice {
                 plan = new Plan(a + 1, wsRaw, "",
                         inlineBody(replacement, false));
             } else {
-                plan = new Plan(b0, "", "",
-                        inlineBody(replacement, !existingRaw));
+                String body = inlineBody(replacement, !existingRaw);
+                String gap = !existingRaw && b0 == a + 1 && body.startsWith(":") ? " " : "";
+                plan = new Plan(b0, gap, "", body);
             }
         } else if (slotKind == EditTree.Slot.BLOCK) {
             plan = blockReplacement(replacement, pc, a, b0, wsPairBlock);
@@ -455,7 +457,7 @@ final class EditSplice {
         boolean targetMatches;
         try {
             Value actual = lookupValue(newDoc, segments);
-            targetMatches = actual != null && actual.equals(replacement);
+            targetMatches = actual != null && ordered(actual, replacement);
         } catch (EditError e) {
             targetMatches = false;
         }
@@ -1051,19 +1053,36 @@ final class EditSplice {
 
     // ── Line helpers ────────────────────────────────────────────────────
 
+    static boolean ordered(Value a, Value b) {
+        if (a instanceof Value.Obj x && b instanceof Value.Obj y) {
+            if (!List.copyOf(x.entries().keySet()).equals(List.copyOf(y.entries().keySet()))) return false;
+            for (var entry : x.entries().entrySet()) {
+                if (!ordered(entry.getValue(), y.entries().get(entry.getKey()))) return false;
+            }
+            return true;
+        }
+        if (a instanceof Value.Arr x && b instanceof Value.Arr y) {
+            if (x.items().size() != y.items().size()) return false;
+            for (int i = 0; i < x.items().size(); i++) {
+                if (!ordered(x.items().get(i), y.items().get(i))) return false;
+            }
+            return true;
+        }
+        return a.equals(b);
+    }
+
     private static String lineIndent(byte[] b, int pos) {
         int start = pos;
         while (start > 0 && b[start - 1] != '\n' && b[start - 1] != '\r') {
             start--;
         }
-        int end = start;
-        while (end < b.length && (b[end] == ' ' || b[end] == '\t')) {
-            end++;
-        }
+        if (start == 0 && b.length >= 3 && b[0] == (byte) 0xef
+                && b[1] == (byte) 0xbb && b[2] == (byte) 0xbf) start = 3;
+        int end = Bytes.skipWs(b, start, b.length);
         return Bytes.text(b, start, end);
     }
 
-    private static String detectEol(byte[] b, int pos) {
+    static String detectEol(byte[] b, int pos) {
         int i = pos;
         while (i < b.length) {
             if (b[i] == '\n') {

@@ -192,7 +192,9 @@ final class PureRemoveRenameTest {
                 "{\"a,b\": 1, \"x.y\": 2,}", o("a,b", i("1"), "x.y", i("2")));
         assertRootRemoval("[a\\,b, x\\,y, drop,]", "2", "[a\\,b, x\\,y,]",
                 new Value.Arr(List.of(new Value.Str("a,b"), new Value.Str("x,y"))));
-        assertAllRemovalOverloadsThrow("{a.b: 1, a.c: 2}", List.of("a", "b"), "EditUnsupported");
+        String dotted = "{a.b: 1, a.c: 2}";
+        assertEquals("{a.c: 2}", PureKtav.removeValue(dotted, "a.b"));
+        assertEquals("{a.c: 2}", PureKtav.removeValueSegments(dotted, List.of("a", "b")));
     }
 
     private static void assertRootRemoval(String source, String path, String expected, Value expectedTree) {
@@ -210,10 +212,4 @@ final class PureRemoveRenameTest {
         assertEquals(expectedTree, PureKtav.loads(bySegmentsBytes));
     }
 
-    private static void assertAllRemovalOverloadsThrow(String source, List<String> path, String error) {
-        assertEquals(error, assertThrows(KtavException.class, () -> PureKtav.removeValue(source, "a.b")).getError());
-        assertEquals(error, assertThrows(KtavException.class, () -> PureKtav.removeValue(source.getBytes(StandardCharsets.UTF_8), "a.b")).getError());
-        assertEquals(error, assertThrows(KtavException.class, () -> PureKtav.removeValueSegments(source, path)).getError());
-        assertEquals(error, assertThrows(KtavException.class, () -> PureKtav.removeValueSegments(source.getBytes(StandardCharsets.UTF_8), path)).getError());
-    }
 }
