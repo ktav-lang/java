@@ -64,13 +64,13 @@ class CabiRuntimeTests(unittest.TestCase):
             __import__('json').dumps(record), encoding='utf-8')
 
     def candidate_core_lock(self, evidence, source=MODULE.CANDIDATE_CORE, version='0.9.0',
-                            lock_sha256=None):
+                            lock_sha256=None, checksum='5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257'):
         import hashlib
         lock_bytes = b'cargo lock fixture bytes\n'
         recorded = lock_sha256 or hashlib.sha256(lock_bytes).hexdigest()
         evidence.joinpath('Cargo.lock').write_bytes(lock_bytes)
         evidence.joinpath('core-provenance.json').write_text(
-            __import__('json').dumps({'source': source, 'version': version,
+            __import__('json').dumps({'source': source, 'version': version, 'checksum': checksum,
                                       'lock_sha256': recorded}, sort_keys=True),
             encoding='utf-8')
 
@@ -81,7 +81,7 @@ class CabiRuntimeTests(unittest.TestCase):
             self.assertTrue(MODULE.source_binding(
                 __import__('json').loads((evidence / 'source-provenance.json').read_text()),
                 evidence, MODULE.HISTORICAL_SOURCE))
-            self.provenance(evidence, core_git_source=MODULE.CANDIDATE_CORE)
+            self.provenance(evidence, core_registry_source=MODULE.CANDIDATE_CORE)
             self.assertFalse(MODULE.source_binding(
                 __import__('json').loads((evidence / 'source-provenance.json').read_text()),
                 evidence, MODULE.HISTORICAL_SOURCE))
@@ -95,7 +95,7 @@ class CabiRuntimeTests(unittest.TestCase):
             self.assertFalse(MODULE.source_binding(
                 __import__('json').loads((evidence / 'source-provenance.json').read_text()),
                 evidence, declared))
-            self.provenance(evidence, source_ref=declared, core_git_source=MODULE.CANDIDATE_CORE)
+            self.provenance(evidence, source_ref=declared, core_registry_source=MODULE.CANDIDATE_CORE)
             self.assertFalse(MODULE.source_binding(
                 __import__('json').loads((evidence / 'source-provenance.json').read_text()),
                 evidence, other))
@@ -108,7 +108,7 @@ class CabiRuntimeTests(unittest.TestCase):
         declared = 'c' * 40
         with tempfile.TemporaryDirectory() as temporary:
             evidence = Path(temporary)
-            self.provenance(evidence, source_ref=declared, core_git_source=MODULE.CANDIDATE_CORE)
+            self.provenance(evidence, source_ref=declared, core_registry_source=MODULE.CANDIDATE_CORE)
             self.assertFalse(MODULE.source_binding(
                 __import__('json').loads((evidence / 'source-provenance.json').read_text()),
                 evidence, declared))
@@ -117,6 +117,10 @@ class CabiRuntimeTests(unittest.TestCase):
                 __import__('json').loads((evidence / 'source-provenance.json').read_text()),
                 evidence, declared))
             self.candidate_core_lock(evidence, version='0.8.1')
+            self.assertFalse(MODULE.source_binding(
+                __import__('json').loads((evidence / 'source-provenance.json').read_text()),
+                evidence, declared))
+            self.candidate_core_lock(evidence, checksum='0' * 64)
             self.assertFalse(MODULE.source_binding(
                 __import__('json').loads((evidence / 'source-provenance.json').read_text()),
                 evidence, declared))

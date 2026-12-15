@@ -14,7 +14,7 @@ CATALOG = 'ci/licenses/cabi-gnullvm-runtime.json'
 CATALOG_SHA = '793c61f930c31a27f987c169eec4a07cc8c140dd16e91653fec3d029f803a816'
 SDK_SHA = 'fd5462b7f5d93b2ff981fcd3f9c7e427e47f3203c64ea91c27bcc444eebd74cd'
 HISTORICAL_SOURCE = 'b252ccfaed66505952ad63a99663e8b6ff530d62'
-CANDIDATE_CORE = 'git+https://github.com/ktav-lang/rust?rev=125daa50887cd38426ab504c6886588b5a9a1bc5#125daa50887cd38426ab504c6886588b5a9a1bc5'
+CANDIDATE_CORE = 'registry+https://github.com/rust-lang/crates.io-index'
 REVISIONS = {'mingw-w64/mingw-w64': '0d6dfbc348dfad714761c0a7151615767f96bcb5', 'llvm/llvm-project': '7a941dfb2877a0b8cf30323fefa85ad019e0b0f5'}
 DATA_ONLY = {'mingw-w64-crt/crt/cinitexe.c', 'mingw-w64-crt/misc/mingw_matherr.c', 'mingw-w64-crt/misc/dllmain.c'}
 MAX_FILE = 4 * 1024 * 1024
@@ -168,7 +168,7 @@ def source_binding(provenance, evidence, expected_source_sha):
     # The expected source SHA is passed INDEPENDENTLY by the caller
     # (workflow input), never read from the provenance record itself.
     # Historical 0.8.1 proof keeps its exact byte binding; the 0.9.0
-    # candidate additionally requires the declared core git source to
+    # candidate additionally requires the declared core registry source to
     # match the lock-derived core-provenance.json (verified Cargo.lock
     # identity) and the expected candidate core string.
     source_ref = provenance.get('source_ref')
@@ -177,12 +177,14 @@ def source_binding(provenance, evidence, expected_source_sha):
     if provenance['source_ref'] != expected_source_sha:
         return False
     if provenance['source_ref'] == HISTORICAL_SOURCE:
-        return provenance.get('core_git_source') is None
+        return provenance.get('core_git_source') is None and provenance.get('core_registry_source') is None
+    if provenance.get('core_registry_source') != CANDIDATE_CORE:
+        return False
     try:
         core_lock = json.loads(read(evidence / 'core-provenance.json', MAX_FILE))
     except (ValueError, json.JSONDecodeError):
         return False
-    if core_lock.get('source') != CANDIDATE_CORE or core_lock.get('version') != '0.9.0':
+    if core_lock.get('source') != CANDIDATE_CORE or core_lock.get('checksum') != '5ed1219a040fa93ca1071085fd6660c94912fa911de7125ae01e2a1ca8f51257' or core_lock.get('version') != '0.9.0':
         return False
     recorded_lock = core_lock.get('lock_sha256')
     if not isinstance(recorded_lock, str):
