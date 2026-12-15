@@ -339,10 +339,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - run: python -I ci/portable09.py "${{ runner.temp }}/portable09.json"
       - name: Pure-backend tests (no cargo)
+        env:
+          KTAV_PORTABLE: ${{ runner.temp }}/portable09.json
         run: >
           ./gradlew :lib:test --no-daemon --stacktrace
           --tests "lang.ktav.PureConformanceTest"
+          --tests "lang.ktav.Portable09Test"
+          --tests "lang.ktav.EditValueTest.sharedLayoutPure"
           --tests "lang.ktav.PureApiTest"
           --tests "lang.ktav.PureNegativeTest"
           --tests "lang.ktav.PureRegressionTest"
