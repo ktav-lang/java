@@ -150,9 +150,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -F 'ktav = { version = "=0.9.0" }' Cargo.toml \
-            || { echo 'workspace does not pin the reviewed core version' >&2; exit 1; }
+          grep -F 'ktav = { version = "0.9.*" }' Cargo.toml \
+            || { echo 'workspace must require ktav 0.9.*' >&2; exit 1; }
           cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
           python3 - <<'PY'
           import tomllib
           with open('Cargo.lock', 'rb') as source:

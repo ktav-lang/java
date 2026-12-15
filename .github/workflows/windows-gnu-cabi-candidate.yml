@@ -29,10 +29,11 @@ jobs:
       - name: Generate and verify the single candidate lock
         run: |
           set -euo pipefail
-          grep -F 'ktav = { version = "=0.9.0" }' Cargo.toml \
-            || { echo 'workspace does not pin the reviewed core version' >&2; exit 1; }
+          grep -F 'ktav = { version = "0.9.*" }' Cargo.toml \
+            || { echo 'workspace must require ktav 0.9.*' >&2; exit 1; }
           test "$(git rev-parse HEAD)" = "$SOURCE_REF"
           cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
           python3 - <<'PY'
           import hashlib
           import json
@@ -170,7 +171,7 @@ jobs:
               Path('Cargo.lock').write_bytes(lock)
           # New candidate: no historical lock bytes are reused; Cargo.lock
           # is generated after the toolchain step and bound by strict
-          # git provenance in the "Prepare locked ..." step below.
+          # registry provenance in the "Prepare locked ..." step below.
           record = {name: {'baseline_sha256': baseline[name], 'compiled_sha256': hashlib.sha256(Path(name).read_bytes()).hexdigest()} for name in overlay}
           (Path(os.environ['RUNNER_TEMP']) / 'cabi-gnullvm-source-overlay.json').write_text(json.dumps(record, sort_keys=True, indent=2) + '\n', encoding='utf-8')
       - uses: actions/setup-python@v5
@@ -209,7 +210,7 @@ jobs:
           from pathlib import Path
           # The lock bytes must EXIST and be verified before the first
           # read: historical binds the reviewed lock bytes in the bind
-          # step; the candidate GENERATES the lock from the pinned git
+          # step; the candidate uses the verified crates.io
           # core here. Both CPU matrix targets build against the SAME
           # generated lock, whose sha256 is recorded in the evidence
           # provenance (no invented hashes).
@@ -222,8 +223,8 @@ jobs:
               if core[0]['version'] != '0.8.1' or core[0]['checksum'] != '7140dfe2fa6c320e74768cd6a637828c2d26f81746254f4fcd805f3993bd3fd5':
                   raise SystemExit('original registry core identity differs')
           else:
-              if 'ktav = { version = "=0.9.0" }' not in Path('Cargo.toml').read_text():
-                  raise SystemExit('workspace does not pin the reviewed core version')
+              if 'ktav = { version = "0.9.*" }' not in Path('Cargo.toml').read_text():
+                  raise SystemExit('workspace must require ktav 0.9.*')
               lock_dir = Path(os.environ['RUNNER_TEMP']) / 'candidate-lock'
               provenance_record = json.loads((lock_dir / 'core-provenance.json').read_bytes())
               lock = (lock_dir / 'Cargo.lock').read_bytes()

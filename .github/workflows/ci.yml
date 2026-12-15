@@ -128,7 +128,10 @@ jobs:
           python-version: '3.x'
 
       - name: Build native library
-        run: cargo build --release -p ktav-cabi
+        run: |
+          cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
+          cargo build --locked --release -p ktav-cabi
 
       - name: Verify generated lockfile uses the pinned core version
         shell: bash
@@ -198,7 +201,10 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
       - name: Stage this PR's native artifact for the consumer
-        run: cargo build --release -p ktav-cabi
+        run: |
+          cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
+          cargo build --locked --release -p ktav-cabi
       - name: Install the candidate package into an isolated maven repo
         run: |
           set -euo pipefail
@@ -537,7 +543,10 @@ jobs:
           python-version: '3.x'
 
       - name: Build DEBUG native library
-        run: cargo build -p ktav-cabi
+        run: |
+          cargo generate-lockfile
+          cargo update -p ktav --precise 0.9.0
+          cargo build --locked -p ktav-cabi
 
       - name: Verify generated lockfile uses the pinned core version
         shell: bash
