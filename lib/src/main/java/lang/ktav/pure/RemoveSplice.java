@@ -32,7 +32,8 @@ final class RemoveSplice {
         boolean inlineParent = target.inline;
         if (inlineParent) {
             int depth = segments.size() - 1;
-            while (depth > 0 && parentNode.slot == null && parentNode.physical == null) {
+            while (depth > 0 && parentNode.slot == null && (parentNode.physical == null
+                    || target.slot.anchor < parentNode.physical.b0 || target.slot.anchor >= parentNode.physical.b1)) {
                 parentNode = descend(tree.root, segments.subList(0, --depth));
             }
             int[] range = inlineRange(source, parentNode, target, tree, depth == 0);
@@ -65,7 +66,8 @@ final class RemoveSplice {
         try { parsed = PureParser.parse(bytes, bomStart, false); }
         catch (SourceError ignored) { /* try no-prune materialization below */ }
         Value expected = removeAt(original, segments, index);
-        if (parsed != null && EditSplice.ordered(expected, parsed)) return result;
+        if (parsed != null && EditSplice.ordered(expected, parsed)
+                && !(from == 0 && result.startsWith("﻿") && bomStart == 0)) return result;
         var slot = target.slot;
         if (segments.size() == 1 && !tree.rootExplicit && !tree.root.inline && index == 0) {
             var items = tree.root.items;

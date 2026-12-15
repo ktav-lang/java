@@ -37,7 +37,7 @@ final class Layout {
             throw EditError.unsupported("invalid layout range");
         }
         byte[] cb = candidate.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        if (newEnd > cb.length || end > cb.length) {
+        if (newEnd > cb.length || end > source.length) {
             throw EditError.unsupported("invalid layout boundaries");
         }
         String body = Bytes.text(cb, start, newEnd);
@@ -345,7 +345,7 @@ final class Layout {
                 return null;
             }
             for (String l : sv.split("\n", -1)) {
-                if (trimSpacesTabs(l).equals("))")) {
+                if (EditSplice.trim(l).equals("))")) {
                     return null;
                 }
             }
@@ -419,7 +419,7 @@ final class Layout {
 
     private static String verbatimBlock(String s, String indent, String eol) {
         for (String line : s.split("\n", -1)) {
-            if (line.trim().equals("))")) {
+            if (EditSplice.trim(line).equals("))")) {
                 throw EditError.unsupported(
                         "multiline string contains a line equal to '))';"
                                 + " no lossless verbatim form exists");
@@ -576,19 +576,6 @@ final class Layout {
         } catch (RuntimeException e) {
             return null;
         }
-    }
-
-    /** Trim only ' ' and '\t' (the reference's `trim_matches(' '|'\t')`). */
-    private static String trimSpacesTabs(String s) {
-        int b = 0;
-        int e = s.length();
-        while (b < e && (s.charAt(b) == ' ' || s.charAt(b) == '\t')) {
-            b++;
-        }
-        while (e > b && (s.charAt(e - 1) == ' ' || s.charAt(e - 1) == '\t')) {
-            e--;
-        }
-        return s.substring(b, e);
     }
 
     private static boolean isCompound(String body) {

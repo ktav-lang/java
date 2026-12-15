@@ -383,6 +383,7 @@ final class PureFormatter {
                 rootSet = true;
                 stack.push(new Frame(Frame.OBJ, false, root, null, null,
                         false, ts, ctx.line));
+                root.atStart = false;
                 pairLine(ts, te, takePending());
                 return;
             }
@@ -392,6 +393,7 @@ final class PureFormatter {
         rootSet = true;
         stack.push(new Frame(Frame.ARR, false, null, root, null, false,
                 ts, ctx.line));
+        root.atStart = false;
         arrayItem(ts, te, takePending());
     }
 
