@@ -575,6 +575,16 @@ final class PureFormatter {
         slot.value = value instanceof PNode n ? n : PNode.of((Value) value);
     }
 
+    private static Slot attachSlot(PObj parent, String key, ArrayList<TriviaLine> trivia) {
+        Slot slot = new Slot();
+        // A first dotted leaf moves directly after the new opening brace.
+        int start = parent.synthetic && parent.pairs.isEmpty() && !trivia.isEmpty()
+                && trivia.get(0).blank ? 1 : 0;
+        slot.trivia.addAll(trivia.subList(start, trivia.size()));
+        parent.pairs.put(key, slot);
+        return slot;
+    }
+
     /** Resolve (or create) the leaf slot for {@code segments}. */
     private Slot resolveLeaf(Keys.RawPath segments,
             ArrayList<TriviaLine> trivia) {
@@ -585,10 +595,7 @@ final class PureFormatter {
         if (existing != null) {
             throw occupied(parent, decoded, existing);
         }
-        Slot slot = new Slot();
-        slot.trivia.addAll(trivia);
-        parent.pairs.put(last, slot);
-        return slot;
+        return attachSlot(parent, last, trivia);
     }
 
     /**
@@ -605,10 +612,7 @@ final class PureFormatter {
         if (existing != null) {
             throw occupied(parent, decoded, existing);
         }
-        Slot slot = new Slot();
-        slot.trivia.addAll(trivia);
-        parent.pairs.put(last, slot);
-        return slot;
+        return attachSlot(parent, last, trivia);
     }
 
     /**
