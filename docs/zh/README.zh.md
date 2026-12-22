@@ -168,7 +168,7 @@ System.out.print(Ktav.format("## the server\nserver: {host: a, port: 80}\n"));
 与注释一样都不属于 `Value` 模型，所以规范 writer 会丢弃它们，而
 `format` 不会。
 
-> **尚未发布（0.9 准备版本）：** 这些编辑 API 和更新后的诊断属于 0.9.0 候选版本，尚未包含在任何已发布包中。原生后端需要固定的 0.9.0 候选核心（C-FFI 使用 C ABI 2）；纯实现仍完全独立。
+> **自 0.9.0 起：** 这些编辑 API 和更新后的诊断需要 0.9.0 或更高版本。原生后端使用 0.9 核心（C-FFI 使用 C ABI 2）；纯实现仍完全独立。
 
 ### 编辑源文本
 
@@ -216,9 +216,9 @@ inline。与当前值相等的替换是字节完全一致的 no-op，即使标�
 
 ### 源文本编辑示例
 
-以下示例适用于 0.9.0 候选 API，尚未包含在已发布的包中。只能替换已有值：不会重命名键、创建缺失路径或删除条目。各代码片段相互独立；Rust 的 `?` 假定外层函数返回 `Result`。Go 示例仅针对固定且有效的输入使用 panic；应用程序应处理返回的错误。
+以下示例需要 0.9.0 或更高版本。只能替换已有值：不会重命名键、创建缺失路径或删除条目。各代码片段相互独立；Rust 的 `?` 假定外层函数返回 `Result`。Go 示例仅针对固定且有效的输入使用 panic；应用程序应处理返回的错误。
 
-绑定示例使用无需原生二进制的独立纯实现。原生入口接收相同的路径和值：Go 的 `ktav.EditValue`、Java 的 `Ktav.editValue`、C# 的 `KtavApi.EditValue(..., KtavBackend.Native)`、PHP 的 `Ktav::editValue`、JS 包的 native/FFI 导出及 Python 的 `ktav.edit_value`。C ABI 后端要求 ABI 2；PyO3/N-API/WASM 要求兼容的 0.9 准备核心。Bun/Deno FFI 返回 promise，需要 `await`；此处 pure/Node/WASM 示例为同步调用。
+绑定示例使用无需原生二进制的独立纯实现。原生入口接收相同的路径和值：Go 的 `ktav.EditValue`、Java 的 `Ktav.editValue`、C# 的 `KtavApi.EditValue(..., KtavBackend.Native)`、PHP 的 `Ktav::editValue`、JS 包的 native/FFI 导出及 Python 的 `ktav.edit_value`。C ABI 后端要求 ABI 2；PyO3/N-API/WASM 要求兼容的 0.9 核心。Bun/Deno FFI 返回 promise，需要 `await`；此处 pure/Node/WASM 示例为同步调用。
 
 ```java
 import lang.ktav.Value;
@@ -502,15 +502,14 @@ Maven 请同时排除 `net.java.dev.jna:jna` 和 `com.fasterxml.jackson.core:jac
   (musl)支持已规划。
 
 
-准备中的 0.9.0 候选 Windows 原生发行包使用 GNU/LLVM 目标
+0.9.0 Windows 原生发行包使用 GNU/LLVM 目标
 `x86_64-pc-windows-gnullvm` 和 `aarch64-pc-windows-gnullvm`。
 现有的 `windows-amd64`、`windows-arm64` 文件名保留为兼容性标识，
 并不表示使用 MSVC 编译。这些 DLL 在运行时不需要 Rust/LLVM 构建工具
 或 `VCRUNTIME140.dll`，而是使用 Windows 系统 API 和系统 UCRT。
 Java 依赖保持不变。完整的编译器及运行时原始版权和许可证文本嵌入 DLL，
 并保留在相邻的 `.NOTICE.json` 中；分发 DLL 时也应保留 notice 和
-`.NOTICE.manifest.json`。此说明仅适用于准备中的候选发行包，
-不表示已修复先前发布的二进制文件。
+`.NOTICE.manifest.json`。先前发布的版本保持不变。
 
 ## 许可证
 

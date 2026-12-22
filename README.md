@@ -173,7 +173,7 @@ equals `Ktav.emitCanonical(Ktav.loads(src))`. The stronger condition is
 deliberate: blank lines are no more part of the `Value` model than
 comments are, so the canonical writer drops them and `format` does not.
 
-> **Unreleased (0.9 preparation):** These editing APIs and updated diagnostics are part of the 0.9.0 candidate and are not published in any released package yet. Native backends require the pinned 0.9.0-candidate core (C ABI 2 for C-FFI); pure backends remain standalone.
+> **Since 0.9.0:** These editing APIs and updated diagnostics require version 0.9.0 or later. Native backends use the 0.9 core (C ABI 2 for C-FFI); pure backends remain standalone.
 
 ### Editing source text
 
@@ -231,9 +231,9 @@ over edit validation. Pure mode has no native dependency or fallback.
 
 ### Source-edit cookbook
 
-These examples describe the 0.9.0-candidate API, which is not part of a published package yet. They replace existing values only: keys are not renamed, missing paths are not created, and entries are not removed. Each snippet is independent; Rust `?` assumes an enclosing `Result`-returning function. Go examples panic only for these fixed, known-valid inputs; applications should handle the returned error.
+These examples require version 0.9.0 or later. They replace existing values only: keys are not renamed, missing paths are not created, and entries are not removed. Each snippet is independent; Rust `?` assumes an enclosing `Result`-returning function. Go examples panic only for these fixed, known-valid inputs; applications should handle the returned error.
 
-The binding examples use the standalone pure backend, without a native binary. Native entry points accept the same paths and values: `ktav.EditValue` (Go), `Ktav.editValue` (Java), `KtavApi.EditValue(..., KtavBackend.Native)` (C#), `Ktav::editValue` (PHP), the package's native/FFI exports (JS), and `ktav.edit_value` (Python). C-ABI backends require ABI 2; PyO3/N-API/WASM require the matching preparing-0.9 core. Bun/Deno FFI calls return promises: use `await`; pure/Node/WASM examples shown here are synchronous.
+The binding examples use the standalone pure backend, without a native binary. Native entry points accept the same paths and values: `ktav.EditValue` (Go), `Ktav.editValue` (Java), `KtavApi.EditValue(..., KtavBackend.Native)` (C#), `Ktav::editValue` (PHP), the package's native/FFI exports (JS), and `ktav.edit_value` (Python). C-ABI backends require ABI 2; PyO3/N-API/WASM require the matching 0.9 core. Bun/Deno FFI calls return promises: use `await`; pure/Node/WASM examples shown here are synchronous.
 
 ```java
 import lang.ktav.Value;
@@ -532,7 +532,7 @@ reference writer's documented layout (4-space indent, insertion order,
   (musl) support is planned.
 
 
-The prepared 0.9.0-candidate Windows native distribution uses GNU/LLVM targets
+The 0.9.0 Windows native distribution uses GNU/LLVM targets
 `x86_64-pc-windows-gnullvm` and `aarch64-pc-windows-gnullvm`.
 The existing `windows-amd64` and `windows-arm64` asset names remain
 compatibility identifiers, not MSVC compiler claims. These DLLs require
@@ -540,8 +540,8 @@ neither Rust/LLVM build tools nor `VCRUNTIME140.dll` at runtime; they use
 Windows system APIs and the system UCRT. Java dependencies are unchanged.
 Complete original compiler/runtime copyright and licence texts are embedded
 in the DLL and retained in the adjacent `.NOTICE.json`; distribute the
-notice and `.NOTICE.manifest.json` sidecars with the DLL. This describes
-the prepared candidate, not a repair of previously published binaries.
+notice and `.NOTICE.manifest.json` sidecars with the DLL.
+Earlier published binaries are unchanged.
 
 ## License
 
